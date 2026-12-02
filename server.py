@@ -59,6 +59,7 @@ from app.audio.eq import (
 )
 from app.audio.macos_now_playing import MacOSNowPlayingBridge
 from app.mpris import MprisBridge
+from app.windows_media_session import WindowsMediaSessionBridge
 from app.audio.player import PCMPlayer
 from app import playlist_import
 from app import spotify_import
@@ -234,6 +235,10 @@ macos_now_playing_bridge = MacOSNowPlayingBridge()
 # see and drive playback. Same lifecycle contract as the macOS
 # bridge — constructed empty, no-ops off Linux.
 mpris_bridge = MprisBridge()
+# Windows counterpart: a System Media Transport Controls session, so
+# media keys and the volume flyout route to Tideway. Same lifecycle
+# contract — constructed empty, no-ops off Windows.
+windows_media_session_bridge = WindowsMediaSessionBridge()
 settings: Settings = load_settings()
 # Guards the `settings` rebind + downloader.settings swap so workers never
 # see a torn state (new global, old downloader field or vice versa).
@@ -878,18 +883,38 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     except Exception as exc:
         print(f"[autoeq] startup index load failed: {exc}", flush=True)
 
+    # Windows: register a media session (SMTC) so Windows routes the
+    # media keys to Tideway when it's the current player, and to
+    # nobody else. Started before the pynput listener because its
+    # result decides whether that listener runs at all. No-ops off
+    # Windows. See app/windows_media_session.py.
+    windows_session_active = False
+    try:
+        port = int(os.environ.get("TIDAL_DL_PORT", "47823"))
+        windows_media_session_bridge.set_base_url(f"http://127.0.0.1:{port}")
+        windows_session_active = windows_media_session_bridge.start()
+    except OSError as exc:
+        # WinRT surfaces activation failures as OSError (HRESULT).
+        print(f"[win-media] startup failed: {exc}", flush=True)
+
     # Start the global media-key listener. Publishes events to
     # _hotkey_bus → /api/hotkey/events SSE → frontend maps to
     # usePlayer actions. On macOS, pynput needs Accessibility
     # permission; when it doesn't have it, start() succeeds but no
     # events arrive. The user can grant permission later without a
     # restart (the listener picks it up automatically).
+    #
+    # Skipped when the Windows media session is up. pynput sees every
+    # media key without claiming it, so alongside the session a key
+    # routed to Tideway would toggle twice, and a key routed to
+    # another app (#489) would still reach Tideway too.
     stop_hotkeys = None
-    try:
-        port = int(os.environ.get("TIDAL_DL_PORT", "47823"))
-        stop_hotkeys = global_keys_mod.start_global_hotkeys(port)
-    except Exception as exc:
-        print(f"[global-keys] startup failed: {exc}", flush=True)
+    if not windows_session_active:
+        try:
+            port = int(os.environ.get("TIDAL_DL_PORT", "47823"))
+            stop_hotkeys = global_keys_mod.start_global_hotkeys(port)
+        except Exception as exc:
+            print(f"[global-keys] startup failed: {exc}", flush=True)
 
     # Register Tideway with macOS Now Playing so media keys
     # (Cmd-F8, hardware keys on a connected keyboard, the Touch
@@ -5598,6 +5623,11 @@ def _native_player() -> PCMPlayer:
         # caches everywhere and only emits when the D-Bus service is
         # actually up, so unconditional subscription is safe here too.
         _pcm_player_singleton.subscribe(mpris_bridge.update_state)
+        # And for the Windows media session. Windows reads the play
+        # state to decide whether the toggle key is a Play or a Pause.
+        _pcm_player_singleton.subscribe(
+            windows_media_session_bridge.update_state
+        )
 
     # One-shot: re-apply persisted EQ + output device so users who
     # set a USB-DAC preference or an EQ preset keep it across restart.
@@ -6044,6 +6074,15 @@ def now_playing_update(payload: _NowPlayingMetadata) -> dict:
     # Mirror the same metadata into MPRIS so Linux desktop widgets
     # show title / artist / album / artwork. No-op off Linux.
     mpris_bridge.update_metadata(
+        title=payload.title,
+        artist=payload.artist,
+        album=payload.album,
+        duration_ms=payload.duration_ms,
+        artwork_url=payload.artwork_url,
+    )
+    # And into the Windows media session (volume flyout, lock
+    # screen). No-op off Windows.
+    windows_media_session_bridge.update_metadata(
         title=payload.title,
         artist=payload.artist,
         album=payload.album,

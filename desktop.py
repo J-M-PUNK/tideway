@@ -423,6 +423,17 @@ def _graceful_shutdown(server: "uvicorn.Server") -> None:  # type: ignore[name-d
     except Exception as exc:
         print(f"[desktop] shutdown: MPRIS stop failed: {exc!r}", file=sys.stderr, flush=True)
 
+    # And the Windows media session, so the volume flyout drops the
+    # Tideway card on quit instead of keeping a dead one. No-op off
+    # Windows or when the session never registered.
+    try:
+        import server as _server
+        win_media = getattr(_server, "windows_media_session_bridge", None)
+        if win_media is not None:
+            win_media.stop()
+    except Exception as exc:
+        print(f"[desktop] shutdown: media session stop failed: {exc!r}", file=sys.stderr, flush=True)
+
     # Close the audio OutputStream before the interpreter exits.
     # sounddevice registers an atexit Pa_Terminate(); if a stream is
     # still open when Python finalizes, PortAudio tears it down from

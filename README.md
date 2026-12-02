@@ -136,7 +136,9 @@ notification on every track change. On Linux, Tideway registers as
 an MPRIS player on the session bus, so GNOME and KDE media widgets,
 the lock screen, and `playerctl` can see the current track and
 drive playback. On macOS the same job is done through the native
-Now Playing integration in Control Center.
+Now Playing integration in Control Center, and on Windows through a
+system media session, so the volume flyout shows the track and the
+media keys go to Tideway rather than also to a playing browser tab.
 
 Around the player: synced lyrics that follow the song when Tidal has
 them, a full-screen view, a compact always-on-top mini player, and a
@@ -484,7 +486,8 @@ updates flow over Server Sent Events, both for player state and
 for download progress.
 
 The desktop shell is pywebview, which uses WKWebView on macOS,
-WebView2 on Windows, and WebKitGTK on Linux. Global media keys are delivered by pynput.
+WebView2 on Windows, and WebKitGTK on Linux. Global media keys are delivered by pynput,
+except on Windows, where they arrive through the system media session.
 
 ## Run it from source
 
