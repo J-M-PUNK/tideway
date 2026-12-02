@@ -113,6 +113,18 @@ pyobjc-framework-MediaPlayer>=12.2.2; sys_platform == "darwin"
 # Tideway. Pure Python and asyncio-native; no libdbus binding needed.
 # Skipped off Linux via the environment marker.
 dbus-next>=0.2.3; sys_platform == "linux"
+# Windows media session (app/windows_media_session.py): the Windows
+# counterpart of the two above. Registers Tideway with the System Media
+# Transport Controls so Windows routes the media keys to it instead of
+# also to whatever browser tab owns a session (#489). The projection is
+# split per namespace; these are the four the bridge imports, plus the
+# runtime. The projections version by Windows SDK build, hence the
+# "4!" epoch. Skipped off Windows via the environment marker.
+winrt-runtime>=4.2.1; sys_platform == "win32"
+winrt-Windows.Foundation>=4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Media>=4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Media.Playback>=4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=4!10.0.28000.2957; sys_platform == "win32"
 # UPnP / DLNA MediaRenderer output. Same library Home Assistant's
 # DLNA integration uses. Covers SSDP discovery, AVTransport control
 # (play/pause/seek), RenderingControl (volume), and OpenHome for

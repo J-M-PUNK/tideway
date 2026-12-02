@@ -9,7 +9,13 @@ to our local player HTTP endpoints.
   app (System Settings → Privacy & Security → Accessibility). pynput
   fails silently without it — we log a hint so launches from a terminal
   surface the issue.
-- Windows / Linux: no permission prompt; pynput just works.
+- Linux: no permission prompt; pynput just works.
+- Windows: not started when the media session in
+  `app/windows_media_session.py` registers, which is the normal case.
+  pynput only watches keys and can't claim them, so Windows would
+  still deliver each one to whichever app owns the current media
+  session too (#489). This listener is the fallback for a build
+  without the winrt packages.
 
 All calls go to /api/player/* on the local loopback. The listener
 never touches the audio engine directly — going through HTTP keeps
