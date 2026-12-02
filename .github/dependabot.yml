@@ -97,6 +97,19 @@ updates:
       - backend
     commit-message:
       prefix: "deps(py)"
+    ignore:
+      # spotapi 2.0 is a rewrite on a different HTTP client, and
+      # app/spotify_curl_session.py and app/spotify_public.py are built
+      # on 1.x internals (BaseClient, spotapi.http.data.Response, the
+      # tls_client transport hook). A 2.x bump can't install cleanly as
+      # a requirement change: #525 failed every Spotify session test on
+      # `No module named 'spotapi.http'`. requirements.txt caps it below
+      # 2 for the same reason.
+      #
+      # Drop this entry when the port to 2.x is being done, alongside
+      # lifting that cap. 1.x minor and patch releases still come in.
+      - dependency-name: "spotapi"
+        update-types: ["version-update:semver-major"]
     groups:
       py-minor-and-patch:
         update-types:
