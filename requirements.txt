@@ -139,7 +139,7 @@ async-upnp-client>=0.49.0
 # command to the Default Media Receiver. Same library Home
 # Assistant, Mopidy, and Music Assistant use, MIT-licensed and
 # actively maintained.
-pychromecast>=14.0.10
+pychromecast>=14.1.1
 # Build-only: PyInstaller packages desktop.py + web/dist into a native
 # .exe / .app. Not needed at runtime but bundling keeps the build command
 # documented in a single place.
