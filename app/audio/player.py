@@ -226,6 +226,9 @@ class _Preload:
     # renderer already auto-advanced into (see on_renderer_track_ended).
     cast: bool = False
 
+    def dlna_source(self) -> Optional[Union[str, list[str]]]:
+        return _dlna_source(self.source_urls, self.source_path, self.stream_info)
+
 
 @dataclass
 class PlayerSnapshot:
@@ -683,14 +686,15 @@ class PCMPlayer:
                 # hits EOF on the previous track's buffer.
                 if self._pending_upnp_notify:
                     self._pending_upnp_notify = False
+                    dlna_source = self._current_dlna_source()
                     if (
                         _upnp_manager is not None
                         and _upnp_manager.is_active()
-                        and isinstance(self._source_urls, list)
+                        and dlna_source is not None
                     ):
                         try:
                             _upnp_manager.start_passthrough(
-                                self._source_urls,
+                                dlna_source,
                                 prefetched=None,
                                 metadata=self._current_track_meta,
                                 track_id=self._current_track_id,
@@ -921,11 +925,12 @@ class PCMPlayer:
             # second TIDAL connection), and that file only exists once
             # start_passthrough has created it. Same condition as the
             # _build_load_pipeline path above.
-            if _upnp_manager is not None and isinstance(source_spec, list):
+            dlna_source = _dlna_source(*_split_spec(source_spec), stream_info)
+            if _upnp_manager is not None and dlna_source is not None:
                 try:
                     if _upnp_manager.is_active():
                         _upnp_manager.start_passthrough(
-                            source_spec,
+                            dlna_source,
                             prefetched=prefetched_bytes,
                             metadata=track_meta,
                             track_id=track_id,
@@ -1174,9 +1179,10 @@ class PCMPlayer:
             if _upnp_manager is not None:
                 try:
                     if _upnp_manager.is_active():
+                        dlna_source = self._current_dlna_source()
                         if (
                             _upnp_manager.bounded_serving()
-                            and isinstance(self._source_urls, list)
+                            and dlna_source is not None
                         ):
                             # The renderer is the DLNA playback clock and
                             # only follows SetAVTransportURI, so a local
@@ -1186,7 +1192,7 @@ class PCMPlayer:
                             # the renderer, and the SetAVTransportURI also
                             # clears its stale NextURI.
                             _upnp_manager.start_passthrough(
-                                self._source_urls,
+                                dlna_source,
                                 start_s=target_s,
                                 track_id=self._current_track_id,
                                 restart=True,
@@ -1488,9 +1494,10 @@ class PCMPlayer:
         # re-tested against UAPP 7.1.2.8 (7.1.1.4 crashed in
         # HTTPStreamProvider::cleanUp on the SetNext action). The
         # staging stays serialized with the rest of the pipeline.
+        dlna_source = _dlna_source(*_split_spec(source_spec), stream_info)
         if (
             _upnp_manager is not None
-            and isinstance(source_spec, list)
+            and dlna_source is not None
             and _upnp_manager.is_active()
             and _upnp_manager.is_gapless()
         ):
@@ -1500,7 +1507,7 @@ class PCMPlayer:
                 staged = False
                 try:
                     staged = _upnp_manager.set_next_track(
-                        source_spec,
+                        dlna_source,
                         prefetched_bytes,
                         metadata=track_meta,
                         track_id=track_id,
@@ -1525,8 +1532,8 @@ class PCMPlayer:
                                 int(duration_s * 1000) if duration_s else 0
                             ),
                             stream_info=stream_info,
-                            source_urls=list(source_spec),
-                            source_path=None,
+                            source_urls=_split_spec(source_spec)[0],
+                            source_path=_split_spec(source_spec)[1],
                             track_meta=track_meta,
                             cast=True,
                         )
@@ -1606,9 +1613,10 @@ class PCMPlayer:
                 self._preload = pre
             # Pre-buffer the next track's DLNA passthrough while this one
             # plays, so the renderer's track-change can promote it without
-            # a demux pause (gapless). No-ops for local files and when
-            # no UPnP session is active.
-            if pre.source_urls is not None:
+            # a demux pause (gapless). No-ops for a local file the
+            # renderer can't take as passthrough (see _dlna_source) and
+            # when no UPnP session is active.
+            if pre.dlna_source() is not None:
                 if (
                     _upnp_manager is not None
                     and _upnp_manager.is_active()
@@ -1621,7 +1629,7 @@ class PCMPlayer:
                         # gapped advance in place when the renderer
                         # doesn't support it.
                         _upnp_manager.set_next_track(
-                            pre.source_urls,
+                            pre.dlna_source(),
                             prefetched_bytes,
                             metadata=pre.track_meta,
                             track_id=pre.track_id,
@@ -1680,13 +1688,14 @@ class PCMPlayer:
         # active. The passthrough creates the bounded per-track file the
         # renderer streams; the local decoder then reads that same file
         # (see _open_stream_source) so only one TIDAL track is ever open.
-        # Only when the source is a URL list (Tidal stream), not a
-        # local file.
-        if _upnp_manager is not None and isinstance(source_spec, list):
+        # A local FLAC file goes to the renderer as it is; other local
+        # codecs are left to the live PCM re-encode.
+        dlna_source = _dlna_source(*_split_spec(source_spec), stream_info)
+        if _upnp_manager is not None and dlna_source is not None:
             try:
                 if _upnp_manager.is_active():
                     _upnp_manager.start_passthrough(
-                        source_spec,
+                        dlna_source,
                         prefetched=prefetched_bytes,
                         metadata=track_meta,
                         track_id=track_id,
@@ -1743,6 +1752,7 @@ class PCMPlayer:
             sample_rate=decoder.output_sample_rate,
             channels=decoder.channels,
             sd_dtype=decoder.sounddevice_dtype,
+            track_meta=track_meta,
         )
 
     def _drop_preload(self) -> None:
@@ -1789,14 +1799,20 @@ class PCMPlayer:
             self._seq += 1
         return self.snapshot()
 
-    def get_current_source_urls(self) -> Optional[list[str]]:
-        """Return the active track's segment URLs, or None if no
-        track is loaded or the source is a local file.
+    def get_current_dlna_source(self) -> Optional[Union[str, list[str]]]:
+        """Return what the renderer should stream for the active track
+        (see _dlna_source), or None when nothing is loaded or the track
+        can't go as passthrough.
 
         Used by the DLNA manager to start FLAC passthrough when a
         session is established after a track is already playing."""
         with self._lock:
-            return self._source_urls
+            return self._current_dlna_source()
+
+    def _current_dlna_source(self) -> Optional[Union[str, list[str]]]:
+        return _dlna_source(
+            self._source_urls, self._source_path, self._current_stream_info
+        )
 
     def get_current_track_metadata(self) -> Optional[dict]:
         """Return the active track's metadata dict, or None."""
@@ -1818,9 +1834,10 @@ class PCMPlayer:
 
     def get_preloaded_source(
         self,
-    ) -> Optional[tuple[list[str], Optional[dict], Optional[str]]]:
-        """Return the preloaded NEXT track's segment URLs, metadata and
-        TIDAL track id, or None when no URL-backed preload is buffering.
+    ) -> Optional[tuple[Union[str, list[str]], Optional[dict], Optional[str]]]:
+        """Return the preloaded NEXT track's renderer source (see
+        _dlna_source), metadata and track id, or None when no preload
+        the renderer can take is buffering.
 
         Used by the DLNA manager when a session connects: switching
         output to a renderer mid-track can land after the next track was
@@ -1829,10 +1846,11 @@ class PCMPlayer:
         stops (issue #354)."""
         with self._lock:
             pre = self._preload
-            if pre is None or pre.source_urls is None:
+            source = pre.dlna_source() if pre is not None else None
+            if source is None:
                 return None
             return (
-                list(pre.source_urls),
+                list(source) if isinstance(source, list) else source,
                 getattr(pre, "track_meta", None),
                 getattr(pre, "track_id", None),
             )
@@ -2569,12 +2587,15 @@ class PCMPlayer:
             local_path = self._local_lookup(track_id)
             if local_path and os.path.exists(local_path):
                 info, duration_s = _probe_local_stream_info(local_path)
+                track_meta = _local_track_meta(local_path, duration_s)
+                if set_current_meta:
+                    self._current_track_meta = track_meta
                 return (
                     local_path,
                     duration_s,
                     info or StreamInfo(source="local"),
                     {},
-                    None,
+                    track_meta,
                 )
 
         session = self._session_getter()
@@ -3934,11 +3955,11 @@ class PCMPlayer:
             if (
                 _upnp_manager is not None
                 and _upnp_manager.is_active()
-                and pre.source_urls is not None
+                and pre.dlna_source() is not None
             ):
                 try:
                     _upnp_manager.start_passthrough(
-                        pre.source_urls,
+                        pre.dlna_source(),
                         prefetched=None,
                         metadata=pre.track_meta or self._current_track_meta,
                         track_id=pre.track_id,
@@ -3977,11 +3998,11 @@ class PCMPlayer:
         if (
             _upnp_manager is not None
             and _upnp_manager.is_active()
-            and pre.source_urls is not None
+            and pre.dlna_source() is not None
         ):
             try:
                 _upnp_manager.start_passthrough(
-                    pre.source_urls,
+                    pre.dlna_source(),
                     prefetched=None,
                     metadata=getattr(pre, "track_meta", None) or self._current_track_meta,
                     track_id=getattr(pre, "track_id", None),
@@ -4430,7 +4451,7 @@ class PCMPlayer:
         if (
             _upnp_manager is not None
             and _upnp_manager.is_active()
-            and pre.source_urls is not None
+            and pre.dlna_source() is not None
         ):
             self._pending_upnp_notify = True
         self._state = "playing"
@@ -4832,11 +4853,11 @@ class PCMPlayer:
                 if (
                     _upnp_manager is not None
                     and _upnp_manager.is_active()
-                    and pre.source_urls is not None
+                    and pre.dlna_source() is not None
                 ):
                     try:
                         _upnp_manager.start_passthrough(
-                            pre.source_urls,
+                            pre.dlna_source(),
                             prefetched=None,
                             metadata=getattr(pre, "track_meta", None) or self._current_track_meta,
                             track_id=getattr(pre, "track_id", None),
@@ -5060,6 +5081,23 @@ def _source_quality_key(info: Optional[StreamInfo]) -> Optional[str]:
     return "|".join("" if p is None else str(p) for p in parts)
 
 
+def _dlna_source(
+    urls: Optional[list[str]],
+    path: Optional[str],
+    info: Optional[StreamInfo],
+) -> Optional[Union[str, list[str]]]:
+    """What a DLNA renderer is handed for bit-perfect passthrough:
+    the Tidal segment URLs, or a local FLAC file's path. None for a
+    local file in any other codec, which goes to the renderer through
+    the live PCM re-encode instead (the passthrough path only carries
+    FLAC frames)."""
+    if urls is not None:
+        return urls
+    if path is not None and info is not None and info.codec == "flac":
+        return path
+    return None
+
+
 def _build_source(
     spec: Union[str, list[str]],
     prefetched: Optional[dict[int, bytes]] = None,
@@ -5071,6 +5109,40 @@ def _build_source(
     if isinstance(spec, str):
         return spec
     return SegmentReader(spec, prefetched=prefetched)
+
+
+def _split_spec(
+    spec: Union[str, list[str]],
+) -> tuple[Optional[list[str]], Optional[str]]:
+    """(segment URLs, local path): exactly one is set."""
+    if isinstance(spec, str):
+        return None, spec
+    return list(spec), None
+
+
+def _local_track_meta(path: str, duration_s: Optional[float]) -> dict:
+    """Renderer metadata for a local file, in the shape
+    _build_track_meta produces for a Tidal track. The artwork goes as
+    `cover_path`, which the UPnP layer serves from its own stream
+    server (a renderer can't read our disk)."""
+    from pathlib import Path
+
+    from app.local_library import cover_for, read_tags
+
+    p = Path(path)
+    tags = read_tags(p) or {}
+    has_cover = bool(tags.get("has_embedded_cover")) or cover_for(p) is not None
+    return {
+        "title": tags.get("title") or p.stem,
+        "artist": tags.get("artist") or tags.get("album_artist") or "",
+        "album": tags.get("album") or "",
+        # Whole seconds, like a Tidal track's duration: the DIDL
+        # formatter takes an int.
+        "duration_s": int(round(duration_s or tags.get("duration") or 0)),
+        "cover_id": "",
+        "cover_url": "",
+        "cover_path": path if has_cover else "",
+    }
 
 
 def _probe_local_stream_info(

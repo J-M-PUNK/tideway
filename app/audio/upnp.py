@@ -90,6 +90,25 @@ from app.audio.sonos_topology import (
 
 log = logging.getLogger(__name__)
 
+
+def _source_key(source) -> Optional[tuple]:
+    """Identity of a passthrough source: the TIDAL segment URLs, or
+    the path of a local FLAC file. None for anything else."""
+    if isinstance(source, (list, tuple)):
+        return tuple(source)
+    if isinstance(source, str):
+        return (source,)
+    return None
+
+
+def _is_passthrough_source(source) -> bool:
+    """A TIDAL URL list or a local FLAC path. The player only hands
+    over local paths for FLAC files: passthrough copies FLAC frames,
+    so any other codec has to go through the PCM encoder instead."""
+    if isinstance(source, str):
+        return bool(source)
+    return isinstance(source, (list, tuple)) and len(source) > 0
+
 # Per-descriptor HTTP timeout during discovery. Every LOCATION from the
 # SSDP window is fetched concurrently, so this bounds the whole fetch
 # phase. It and the Sonos topology query that follows it have to fit,
@@ -931,10 +950,11 @@ class UpnpManager:
     def set_source_provider(
         self, callback: Optional[Callable[[], Optional[list[str]]]]
     ) -> None:
-        """Register a callback that returns the current track's segment
-        URLs (list[str]) or None. The player sets this so connect()
-        can start passthrough for tracks loaded before the DLNA session
-        was established."""
+        """Register a callback that returns the current track's
+        passthrough source (TIDAL segment URLs, or the path of a local
+        FLAC file) or None. The player sets this so connect() can start
+        passthrough for tracks loaded before the DLNA session was
+        established."""
         self._source_provider = callback
 
     def set_metadata_provider(
@@ -983,7 +1003,8 @@ class UpnpManager:
         ],
     ) -> None:
         """Register a callback returning the preloaded next track's
-        `(segment_urls, metadata, track_id)` or None.
+        `(source, metadata, track_id)` or None, where source is the
+        segment URLs or a local FLAC path.
 
         Consulted once per `connect()` so a preload that already exists
         when the DLNA session starts is staged on the renderer via
@@ -1024,11 +1045,18 @@ class UpnpManager:
         with, and the source passes through unchanged; the print says
         so, because the renderer is then likely to refuse it."""
         ceiling = session.format_ceiling
-        if (
-            ceiling is None
-            or not isinstance(source, (list, tuple))
-            or not _exceeds_ceiling(ceiling, quality)
-        ):
+        if ceiling is None or not _exceeds_ceiling(ceiling, quality):
+            return source, prefetched, quality
+        if isinstance(source, str):
+            # A local file has no other tier to fall back to.
+            print(
+                f"[upnp] local file {quality!r} may exceed the renderer's "
+                f"{ceiling.max_bit_depth}-bit/{ceiling.max_sample_rate_hz} Hz "
+                "limit; sent as it is",
+                flush=True,
+            )
+            return source, prefetched, quality
+        if not isinstance(source, (list, tuple)):
             return source, prefetched, quality
         if track_id is None or self._capped_source_resolver is None:
             print(
@@ -1253,7 +1281,7 @@ class UpnpManager:
         # with passthrough_encoder cleared: push_pcm reads (active, its
         # done_event) atomically and either skips (event unset) or does
         # a cleanup that the second section's flush() resets.
-        _source_urls = tuple(source) if isinstance(source, (list, tuple)) else None
+        _source_urls = _source_key(source)
         with session.passthrough_lock:
             if (
                 not restart
@@ -2020,9 +2048,9 @@ class UpnpManager:
             return
         if not session.passthrough_active:
             return
-        if not isinstance(source_urls, (list, tuple)):
+        if not _is_passthrough_source(source_urls):
             return
-        _src = tuple(source_urls)
+        _src = _source_key(source_urls)
         _tid = str(track_id) if track_id is not None else None
         with session.passthrough_lock:
             if session.next_track_source is not None and (
@@ -2059,11 +2087,15 @@ class UpnpManager:
         try:
             from app.audio.segment_reader import SegmentReader
             import time as _time
-            reader = SegmentReader(
-                list(_src),
-                prefetched=prefetched or {},
-                read_ahead_depth=_BOUNDED_FILL_READ_AHEAD,
-            )
+            if isinstance(source_urls, str):
+                # A local FLAC file: TrackFileSource opens it directly.
+                reader = source_urls
+            else:
+                reader = SegmentReader(
+                    list(_src),
+                    prefetched=prefetched or {},
+                    read_ahead_depth=_BOUNDED_FILL_READ_AHEAD,
+                )
             # Unique ts so the pre-staged file is addressable under its
             # own ?ts= while the current track still occupies the stream
             # URL. On promotion this same id becomes the current ts, so
@@ -2124,8 +2156,8 @@ class UpnpManager:
         if not session.passthrough_active:
             print("[upnp] set_next_track: passthrough inactive", flush=True)
             return False
-        if not isinstance(source, (list, tuple)) or not source:
-            print("[upnp] set_next_track: no source urls", flush=True)
+        if not _is_passthrough_source(source):
+            print("[upnp] set_next_track: no passthrough source", flush=True)
             return False
         # The caller doesn't know the next stream's signature, so under
         # a ceiling this always takes the capped resolve (a cache hit
@@ -2552,10 +2584,23 @@ class UpnpManager:
         """Build the DIDL-Lite for `metadata`, pointing albumArtURI at
         our own cover proxy so the renderer can reach the image."""
         cover_url = ""
+        _base = session.stream_url.rsplit(_STREAM_PATH, 1)[0]
         cover_id = metadata.get("cover_id")
+        cover_path = metadata.get("cover_path")
         if cover_id:
-            _base = session.stream_url.rsplit(_STREAM_PATH, 1)[0]
             cover_url = f"{_base}/cover/{cover_id}"
+        elif cover_path and getattr(session, "http_server", None) is not None:
+            # A local file's artwork: registered with the stream server
+            # under an opaque token, so the renderer can fetch exactly
+            # this image and nothing else from disk.
+            from pathlib import Path
+
+            from app.local_library import cover_for
+
+            art = cover_for(Path(cover_path))
+            token = session.http_server.register_cover(*art) if art else None
+            if token:
+                cover_url = f"{_base}/localcover/{token}"
         track_meta = TrackMetadata(
             title=metadata.get("title", ""),
             artist=metadata.get("artist", ""),
@@ -2845,7 +2890,7 @@ class UpnpManager:
         if self._source_provider is not None:
             try:
                 _u = self._source_provider()
-                if _u and isinstance(_u, list):
+                if _is_passthrough_source(_u):
                     urls = _u
             except (ValueError, RuntimeError, OSError) as exc:
                 log.debug("upnp: source provider raised: %r", exc)
