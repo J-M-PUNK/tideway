@@ -32,6 +32,7 @@ own control protocols on top; the audio-delivery side is identical.
 """
 from __future__ import annotations
 
+import hashlib
 import http.server
 import logging
 import os
@@ -891,6 +892,25 @@ def _build_flac_stream_header(
     return b"fLaC" + block_header + bytes(streaminfo)
 
 
+def _open_flac_source(source):
+    """Open a passthrough source for demuxing FLAC frames.
+
+    A TIDAL stream arrives as a SegmentReader over fMP4 segments; a
+    local FLAC file arrives as its path and is opened with the native
+    FLAC demuxer. Either way the packets are raw FLAC frames and the
+    codec extradata is STREAMINFO, which is all the passthrough needs.
+    """
+    import av
+
+    if isinstance(source, str):
+        return av.open(source)
+    return av.open(
+        source,
+        format="mp4",
+        options={"probesize": "131072", "analyzeduration": "200000"},
+    )
+
+
 class FlacPassthroughEncoder:
     """Demuxes fMP4 source and remuxes raw FLAC packets into a
     continuous FLAC byte stream. No PCM decode. Output is written
@@ -930,12 +950,7 @@ class FlacPassthroughEncoder:
         # start() is called without an intervening flush().
         self._buffer.data_ready.clear()
         try:
-            # Open fMP4 source (same as Decoder does)
-            self._container_in = av.open(
-                self._source,
-                format="mp4",
-                options={"probesize": "131072", "analyzeduration": "200000"},
-            )
+            self._container_in = _open_flac_source(self._source)
             stream_in = next(
                 s for s in self._container_in.streams if s.type == "audio"
             )
@@ -1156,7 +1171,11 @@ class FlacPassthroughEncoder:
 
 
 class TrackFileSource:
-    """Demux a finite fMP4 source into a complete FLAC temp file.
+    """Demux a finite FLAC source into a complete FLAC temp file.
+
+    The source is a TIDAL fMP4 stream or a local .flac file (see
+    _open_flac_source); the output is the same either way: the
+    original frames under a rebuilt header, nothing re-encoded.
 
     FlacPassthroughEncoder streams into a live RingBuffer and the stream
     advertises a synthetic ~1TB Content-Length. Strict DLNA renderers
@@ -1275,11 +1294,7 @@ class TrackFileSource:
         import av
 
         try:
-            self._container_in = av.open(
-                self._source,
-                format="mp4",
-                options={"probesize": "131072", "analyzeduration": "200000"},
-            )
+            self._container_in = _open_flac_source(self._source)
             stream_in = next(
                 s for s in self._container_in.streams if s.type == "audio"
             )
@@ -1458,6 +1473,25 @@ class StreamHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     # lazily on first renderer fetch; covers are tiny and stable for
     # the life of a session.
     cover_cache: dict = {}
+    # Artwork for local files, keyed by an opaque token (token ->
+    # (bytes, content_type)). Registered by the session when it
+    # announces a local track; the renderer can only fetch what was
+    # registered, never an arbitrary path. Per instance, see
+    # register_cover.
+    local_covers: Optional[dict] = None
+
+    def register_cover(self, body: bytes, content_type: str) -> Optional[str]:
+        """Make `body` fetchable at /localcover/<token> and return the
+        token, or None when the image is over the size cap."""
+        if len(body) > _COVER_MAX_BYTES:
+            return None
+        token = hashlib.sha1(body).hexdigest()[:20]
+        if self.local_covers is None:
+            self.local_covers = {}
+        if len(self.local_covers) > 64:
+            self.local_covers.clear()
+        self.local_covers[token] = (body, content_type)
+        return token
 
 
 class _StreamRequestHandler(http.server.BaseHTTPRequestHandler):
@@ -1717,6 +1751,9 @@ class _StreamRequestHandler(http.server.BaseHTTPRequestHandler):
         if _path.startswith("/cover/"):
             self._serve_cover(_path[len("/cover/"):], head=True)
             return
+        if _path.startswith("/localcover/"):
+            self._serve_local_cover(_path[len("/localcover/"):], head=True)
+            return
         if self._request_path() != server.stream_path:
             self.send_error(404, "not found")
             return
@@ -1735,6 +1772,15 @@ class _StreamRequestHandler(http.server.BaseHTTPRequestHandler):
             self.send_error(503, "stream session not ready")
             return
         self._send_stream_headers(server, "HEAD")
+
+    def _serve_local_cover(self, token: str, head: bool = False) -> None:
+        """Serve a local file's artwork registered with register_cover."""
+        covers = self.server.local_covers or {}
+        entry = covers.get(token)
+        if entry is None:
+            self.send_error(404, "not found")
+            return
+        self._send_image(*entry, head=head)
 
     def _serve_cover(self, cover_id: str, head: bool = False) -> None:
         """Proxy a Tidal album cover for a LAN renderer.
@@ -1777,6 +1823,9 @@ class _StreamRequestHandler(http.server.BaseHTTPRequestHandler):
             cache[cover_id] = (body, ctype)
         else:
             body, ctype = cached
+        self._send_image(body, ctype, head=head)
+
+    def _send_image(self, body: bytes, ctype: str, head: bool = False) -> None:
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -1799,6 +1848,9 @@ class _StreamRequestHandler(http.server.BaseHTTPRequestHandler):
         _path = self._request_path()
         if _path.startswith("/cover/"):
             self._serve_cover(_path[len("/cover/"):])
+            return
+        if _path.startswith("/localcover/"):
+            self._serve_local_cover(_path[len("/localcover/"):])
             return
         if self._request_path() != server.stream_path:
             self.send_error(404, "not found")
