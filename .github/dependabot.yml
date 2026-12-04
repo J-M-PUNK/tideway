@@ -110,6 +110,12 @@ updates:
       # lifting that cap. 1.x minor and patch releases still come in.
       - dependency-name: "spotapi"
         update-types: ["version-update:semver-major"]
+      # requirements.txt caps opentelemetry-api below 1.46: FastAPI
+      # 0.165.x calls its get_logger() positionally and 1.46.0 made
+      # those arguments keyword-only, failing every request. Drop this
+      # entry with that cap, once FastAPI calls it by keyword.
+      - dependency-name: "opentelemetry-api"
+        versions: [">=1.46"]
     groups:
       py-minor-and-patch:
         update-types:
