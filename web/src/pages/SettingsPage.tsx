@@ -729,8 +729,11 @@ function FilenameTemplateHint({
 }
 
 /** Folders the local library scans besides the output folder (#485).
- *  Paths are typed rather than picked: the app has no native folder
- *  dialog, and a NAS mount point is often easier to paste anyway. */
+ *  "Choose folder…" opens a dialog in the desktop app. In the Flatpak
+ *  it is the only way to add a folder outside ~/Music: the dialog is
+ *  the file-chooser portal, which is what grants the sandbox read
+ *  access. Typing a path still works everywhere else (and is handy
+ *  for a NAS mount point). */
 function MusicFoldersSection({
   folders,
   onChange,
@@ -738,12 +741,50 @@ function MusicFoldersSection({
   folders: string[];
   onChange: (folders: string[]) => void;
 }) {
+  const toast = useToast();
   const [draft, setDraft] = useState("");
+  const [picker, setPicker] = useState<{
+    available: boolean;
+    sandboxed: boolean;
+  } | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    api.library.folderPicker
+      .available()
+      .then((p) => {
+        if (!cancelled) setPicker(p);
+      })
+      .catch(() => {
+        /* No picker: the typed path field still works. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const addFolder = (folder: string) => {
+    if (!folders.includes(folder)) onChange([...folders, folder]);
+  };
   const add = () => {
     const folder = draft.trim();
     if (!folder) return;
-    if (!folders.includes(folder)) onChange([...folders, folder]);
+    addFolder(folder);
     setDraft("");
+  };
+  const choose = async () => {
+    setChoosing(true);
+    try {
+      const { path } = await api.library.folderPicker.choose();
+      if (path) addFolder(path);
+    } catch (err) {
+      toast.show({
+        kind: "error",
+        title: "Couldn't open the folder picker",
+        description: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setChoosing(false);
+    }
   };
   return (
     <Section
@@ -791,7 +832,24 @@ function MusicFoldersSection({
         <Button type="submit" variant="secondary" disabled={!draft.trim()}>
           <Plus className="mr-1 h-4 w-4" /> Add
         </Button>
+        {picker?.available && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={choose}
+            disabled={choosing}
+          >
+            Choose folder…
+          </Button>
+        )}
       </form>
+      {picker?.sandboxed && (
+        <p className="text-xs text-muted-foreground">
+          This is the Flatpak build, which can only read folders you add with
+          Choose folder… (or folders inside ~/Music). A typed path elsewhere
+          shows as unavailable.
+        </p>
+      )}
     </Section>
   );
 }

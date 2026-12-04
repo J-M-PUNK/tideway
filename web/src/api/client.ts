@@ -1007,6 +1007,17 @@ export const api = {
     local: () => req<LocalLibraryResponse>("/api/library/local"),
     rescanLocal: () =>
       req<LocalLibraryScan>("/api/library/local/rescan", { method: "POST" }),
+    folderPicker: {
+      available: () =>
+        req<{ available: boolean; sandboxed: boolean }>(
+          "/api/library/folder-picker",
+        ),
+      /** Opens the folder dialog; resolves with null when cancelled. */
+      choose: () =>
+        req<{ path: string | null }>("/api/library/folder-picker", {
+          method: "POST",
+        }),
+    },
     folders: {
       list: (parentId: string = "root") =>
         req<PlaylistFolder[]>(

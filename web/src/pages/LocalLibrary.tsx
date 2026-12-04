@@ -339,8 +339,10 @@ export function LocalLibrary({
           {data && <p className="text-sm text-muted-foreground">{countText}</p>}
           {data && data.scan.unavailable_roots.length > 0 && (
             <p className="mt-1 text-xs text-amber-500">
-              Not available: {data.scan.unavailable_roots.join(", ")}. Files
-              there are hidden until the folder is back.
+              Not available: {data.scan.unavailable_roots.join(", ")}.{" "}
+              {data.scan.sandboxed
+                ? "The Flatpak can only read folders added with Choose folder… in Settings → Downloads → Music folders. Remove these and add them again that way."
+                : "Files there are hidden until the folder is back."}
             </p>
           )}
         </div>

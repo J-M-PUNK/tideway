@@ -1921,6 +1921,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     # player" control can spawn a second pywebview window.
     _server.register_mini_player_callback(_open_mini_player)
 
+    # Native folder dialog for Settings → Music folders. pywebview has
+    # no dialog title parameter, so the title is unused here; the
+    # Flatpak doesn't reach this at all (server.py goes to the
+    # file-chooser portal there, see app/folder_picker.py).
+    def _choose_folder(_title: str) -> "str | None":
+        chosen = window.create_file_dialog(webview.FileDialog.FOLDER)
+        return str(chosen[0]) if chosen else None
+
+    _server.register_folder_dialog_callback(_choose_folder)
+
     # Register the integrated-titlebar control callbacks. The React
     # shell calls /api/_internal/window/{info,minimize,maximize,close}
     # to drive a custom titlebar when the OS chrome is suppressed

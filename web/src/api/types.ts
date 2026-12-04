@@ -870,6 +870,9 @@ export interface LocalLibraryScan {
   /** Folders that didn't exist at the last scan (an unmounted share). */
   unavailable_roots: string[];
   last_scan_finished: number | null;
+  /** Running in the Flatpak, where only folders chosen through the
+   *  folder picker (or under ~/Music) are readable. */
+  sandboxed: boolean;
 }
 
 export interface LocalLibraryResponse {

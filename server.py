@@ -39,6 +39,7 @@ from fastapi.responses import (
     Response,
     StreamingResponse,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -1969,6 +1970,17 @@ def register_mini_player_callback(fn: Callable[[], None]) -> None:
 def register_inapp_login_callback(fn: Callable[[str], None]) -> None:
     global _inapp_login_callback
     _inapp_login_callback = fn
+
+
+# Set by the desktop launcher: opens pywebview's native folder dialog
+# and returns the chosen path, or None if the user cancelled. Unset in
+# a plain-browser dev run, where there is no window to parent it to.
+_folder_dialog_callback: Optional[Callable[[str], Optional[str]]] = None
+
+
+def register_folder_dialog_callback(fn: Callable[[str], Optional[str]]) -> None:
+    global _folder_dialog_callback
+    _folder_dialog_callback = fn
 
 
 # ---------------------------------------------------------------------------
@@ -9176,8 +9188,54 @@ def library_local() -> dict:
         "videos_dir": str(videos_root),
         "files": files,
         "videos": _scan_local_videos(videos_root),
-        "scan": local_library.status(),
+        # In the Flatpak a typed folder outside ~/Music reads as
+        # missing even when it is mounted; the page says to pick it
+        # with "Choose folder…" instead.
+        "scan": {**local_library.status(), "sandboxed": _running_in_flatpak()},
     }
+
+
+_FOLDER_PICKER_TITLE = "Choose a music folder"
+
+
+@app.get("/api/library/folder-picker")
+def library_folder_picker_available() -> dict:
+    """Whether "Choose folder…" can open a dialog. Inside the Flatpak
+    it is the file-chooser portal (app/folder_picker.py), the only way
+    the sandbox gets to read a folder outside ~/Music; in the desktop
+    app elsewhere it is pywebview's native dialog."""
+    _require_local_access()
+    return {
+        "available": _running_in_flatpak() or _folder_dialog_callback is not None,
+        "sandboxed": _running_in_flatpak(),
+    }
+
+
+@app.post("/api/library/folder-picker")
+async def library_folder_picker(request: Request) -> dict:
+    """Open the folder dialog and return the chosen path (null when
+    cancelled). The caller adds it to local_library_folders through
+    the normal settings PUT. Loopback only: it opens a window on this
+    machine's desktop."""
+    _require_local_access()
+    client = request.client
+    if (client.host if client else "") not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(status_code=403)
+    if _running_in_flatpak():
+        from app.folder_picker import FolderPickerError, pick_folder_via_portal
+
+        try:
+            path = await pick_folder_via_portal(_FOLDER_PICKER_TITLE)
+        except FolderPickerError as exc:
+            print(f"[folder-picker] portal failed: {exc}", flush=True)
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"path": path}
+    dialog = _folder_dialog_callback
+    if dialog is None:
+        raise HTTPException(status_code=501, detail="No folder dialog in this window")
+    # pywebview's dialog blocks until closed; keep it off the event loop.
+    path = await run_in_threadpool(dialog, _FOLDER_PICKER_TITLE)
+    return {"path": path}
 
 
 @app.post("/api/library/local/rescan")
