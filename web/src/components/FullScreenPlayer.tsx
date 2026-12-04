@@ -31,7 +31,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { HeartButton } from "@/components/HeartButton";
 import { DownloadButton } from "@/components/DownloadButton";
-import { cn, darkenForLightText, formatDuration, imageUrl } from "@/lib/utils";
+import {
+  cn,
+  darkenForLightText,
+  formatDuration,
+  imageUrl,
+  isLocalTrackId,
+} from "@/lib/utils";
 
 // Right-pane tab in the full-screen player. Matches the affordance
 // the official Tidal desktop client surfaces in the same view —
@@ -74,7 +80,8 @@ export function FullScreenPlayer({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, onClose]);
 
-  const isLocal = useIsDownloaded(track?.id ?? "");
+  const isLibraryFile = isLocalTrackId(track?.id);
+  const isLocal = useIsDownloaded(track?.id ?? "") || isLibraryFile;
   const cover = imageUrl(track?.album?.cover);
   const dominant = useCoverColor(cover);
   const pct = duration > 0 ? (currentTime / duration) * 100 : 0;
@@ -126,15 +133,20 @@ export function FullScreenPlayer({
           <div className="text-xs uppercase tracking-wider text-foreground/70">
             {isLocal ? "Playing from your library" : "Playing preview"}
           </div>
-          {track.album && (
-            <Link
-              to={`/album/${track.album.id}`}
-              onClick={onClose}
-              className="truncate text-sm font-semibold hover:underline"
-            >
-              {track.album.name}
-            </Link>
-          )}
+          {track.album &&
+            (isLibraryFile ? (
+              <div className="truncate text-sm font-semibold">
+                {track.album.name}
+              </div>
+            ) : (
+              <Link
+                to={`/album/${track.album.id}`}
+                onClick={onClose}
+                className="truncate text-sm font-semibold hover:underline"
+              >
+                {track.album.name}
+              </Link>
+            ))}
         </div>
         <div className="flex items-center gap-2">
           <RightPaneTabs active={activeTab} onChange={setActiveTab} />
@@ -205,28 +217,36 @@ export function FullScreenPlayer({
               </div>
               <div className="truncate text-sm text-foreground/70">
                 {track.artists.map((a, i) => (
-                  <span key={a.id}>
+                  <span key={`${a.id}-${i}`}>
                     {i > 0 && ", "}
-                    <Link
-                      to={`/artist/${a.id}`}
-                      onClick={onClose}
-                      className="hover:underline"
-                    >
-                      {a.name}
-                    </Link>
+                    {isLibraryFile ? (
+                      a.name
+                    ) : (
+                      <Link
+                        to={`/artist/${a.id}`}
+                        onClick={onClose}
+                        className="hover:underline"
+                      >
+                        {a.name}
+                      </Link>
+                    )}
                   </span>
                 ))}
               </div>
             </div>
-            <HeartButton kind="track" id={track.id} size="sm" />
-            <DownloadButton
-              kind="track"
-              id={track.id}
-              onPick={onDownload}
-              iconOnly
-              variant="ghost"
-              mediaTags={track.media_tags}
-            />
+            {!isLibraryFile && (
+              <>
+                <HeartButton kind="track" id={track.id} size="sm" />
+                <DownloadButton
+                  kind="track"
+                  id={track.id}
+                  onPick={onDownload}
+                  iconOnly
+                  variant="ghost"
+                  mediaTags={track.media_tags}
+                />
+              </>
+            )}
           </div>
 
           <div className="flex flex-1 flex-col items-center gap-2">

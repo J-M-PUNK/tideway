@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { api } from "@/api/client";
+import { isLocalTrackId } from "@/lib/utils";
 import { usePlayerMeta, usePlayerTime } from "./PlayerContext";
 import { useUiPreferences, type StreamingQuality } from "./useUiPreferences";
 
@@ -102,7 +103,8 @@ export function useTidalPlayReporter(): void {
       }
     }
 
-    if (!track) return;
+    // Tidal only counts plays of its own catalog.
+    if (!track || isLocalTrackId(track.id)) return;
 
     // Open a fresh session for the new track. The server hands us a
     // UUID and start timestamp — using server time keeps events

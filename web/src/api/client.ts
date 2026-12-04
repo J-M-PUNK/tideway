@@ -28,8 +28,8 @@ import type {
   AotyGenre,
   AotyPage,
   AotyStatus,
-  LocalFile,
-  LocalVideo,
+  LocalLibraryResponse,
+  LocalLibraryScan,
   Lyrics,
   MixDetail,
   EqManualProfile,
@@ -1004,13 +1004,20 @@ export const api = {
     albums: () => req<Album[]>("/api/library/albums"),
     artists: () => req<Artist[]>("/api/library/artists"),
     playlists: () => req<Playlist[]>("/api/library/playlists"),
-    local: () =>
-      req<{
-        output_dir: string;
-        videos_dir: string;
-        files: LocalFile[];
-        videos: LocalVideo[];
-      }>("/api/library/local"),
+    local: () => req<LocalLibraryResponse>("/api/library/local"),
+    rescanLocal: () =>
+      req<LocalLibraryScan>("/api/library/local/rescan", { method: "POST" }),
+    folderPicker: {
+      available: () =>
+        req<{ available: boolean; sandboxed: boolean }>(
+          "/api/library/folder-picker",
+        ),
+      /** Opens the folder dialog; resolves with null when cancelled. */
+      choose: () =>
+        req<{ path: string | null }>("/api/library/folder-picker", {
+          method: "POST",
+        }),
+    },
     folders: {
       list: (parentId: string = "root") =>
         req<PlaylistFolder[]>(

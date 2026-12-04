@@ -369,6 +369,9 @@ export interface Settings {
    *  libraries. Default is ~/Movies/Tideway (macOS), ~/Videos/Tideway
    *  (Windows), or either on Linux depending on which exists. */
   videos_dir: string;
+  /** Extra folders the local library scans for music besides
+   *  output_dir: an existing collection, a mounted NAS share. */
+  local_library_folders: string[];
   filename_template: string;
   create_album_folders: boolean;
   /** When `create_album_folders` is on, prefix the album folder with
@@ -842,13 +845,42 @@ export interface LocalFile {
    *  `artist` field when this is missing. */
   album_artist: string | null;
   track_num: number;
+  disc_num: number;
   tidal_id: string | null;
+  /** `local:<digest>` ID the player resolves back to this file. Used
+   *  as the track ID when the file has no `tidal_id`. */
+  local_id: string;
+  /** The library folder this file was found under. */
+  root: string;
+  /** Has embedded artwork or a cover image in its folder. */
+  has_cover: boolean;
   duration: number;
   size_bytes: number;
   ext: string;
   /** File mtime in seconds since epoch — drives the "Recent" sort
    *  on the On-This-Device page. */
   mtime: number;
+}
+
+/** State of the background scan of the library folders. */
+export interface LocalLibraryScan {
+  scanning: boolean;
+  scanned_files: number;
+  roots: string[];
+  /** Folders that didn't exist at the last scan (an unmounted share). */
+  unavailable_roots: string[];
+  last_scan_finished: number | null;
+  /** Running in the Flatpak, where only folders chosen through the
+   *  folder picker (or under ~/Music) are readable. */
+  sandboxed: boolean;
+}
+
+export interface LocalLibraryResponse {
+  output_dir: string;
+  videos_dir: string;
+  files: LocalFile[];
+  videos: LocalVideo[];
+  scan: LocalLibraryScan;
 }
 
 /** A video file the user has downloaded. No album / track_num / tidal_id

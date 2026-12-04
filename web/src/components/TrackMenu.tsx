@@ -33,7 +33,7 @@ import {
 import { useToast } from "@/components/toast";
 import { CreatePlaylistDialog } from "@/components/CreatePlaylistDialog";
 import { effectiveFormatLabel, filterAvailableQualities } from "@/lib/quality";
-import { cn, imageUrl } from "@/lib/utils";
+import { cn, imageUrl, isLocalTrackId } from "@/lib/utils";
 import {
   ContextMenuItem,
   ContextMenuSeparator,
@@ -143,6 +143,9 @@ export function TrackMenuItems({
     pathname === `/artist/${encodeURIComponent(track.artists[0].id)}`;
 
   const playQueue = context && context.length ? context : [track];
+  // A local-library file isn't in Tidal's catalog: everything below
+  // the queue actions asks Tidal about the track, so it is left out.
+  const tidalTrack = !isLocalTrackId(track.id);
 
   const startRadio = () => {
     // Prefer Tidal's canonical TRACK_MIX page — it comes with the
@@ -200,44 +203,51 @@ export function TrackMenuItems({
       <Item onSelect={() => actions.addToQueue(track)}>
         <ListPlus className="h-3.5 w-3.5" /> Add to queue
       </Item>
-      <AddToPlaylistSubmenu
-        parts={parts}
-        trackId={track.id}
-        trackName={track.name}
-      />
-      <Item onSelect={() => favs.toggle("track", track.id)}>
-        <Heart
-          className={cn("h-3.5 w-3.5", liked && "fill-primary text-primary")}
-        />
-        {liked ? "Remove" : "Add"}
-      </Item>
-      <Item onSelect={startRadio}>
-        <Radio className="h-3.5 w-3.5" /> Go to track radio
-      </Item>
-      <DownloadSubmenu
-        parts={parts}
-        onPick={(quality) => onDownload("track", track.id, quality)}
-        mediaTags={track.media_tags}
-      />
-      {track.album && !onAlbumPage && (
-        <Item asChild>
-          <Link to={`/album/${track.album.id}`}>
-            <Disc3 className="h-3.5 w-3.5" /> Go to album
-          </Link>
-        </Item>
+      {tidalTrack && (
+        <>
+          <AddToPlaylistSubmenu
+            parts={parts}
+            trackId={track.id}
+            trackName={track.name}
+          />
+          <Item onSelect={() => favs.toggle("track", track.id)}>
+            <Heart
+              className={cn(
+                "h-3.5 w-3.5",
+                liked && "fill-primary text-primary",
+              )}
+            />
+            {liked ? "Remove" : "Add"}
+          </Item>
+          <Item onSelect={startRadio}>
+            <Radio className="h-3.5 w-3.5" /> Go to track radio
+          </Item>
+          <DownloadSubmenu
+            parts={parts}
+            onPick={(quality) => onDownload("track", track.id, quality)}
+            mediaTags={track.media_tags}
+          />
+          {track.album && !onAlbumPage && (
+            <Item asChild>
+              <Link to={`/album/${track.album.id}`}>
+                <Disc3 className="h-3.5 w-3.5" /> Go to album
+              </Link>
+            </Item>
+          )}
+          {track.artists[0] && !onArtistPage && (
+            <Item asChild>
+              <Link to={`/artist/${track.artists[0].id}`}>
+                <User className="h-3.5 w-3.5" /> Go to artist
+              </Link>
+            </Item>
+          )}
+          <Item onSelect={onShowCredits}>
+            <FileText className="h-3.5 w-3.5" /> Credits…
+          </Item>
+          <ShareSubmenu parts={parts} onCopy={copyLink} onOpen={openOnTidal} />
+        </>
       )}
-      {track.artists[0] && !onArtistPage && (
-        <Item asChild>
-          <Link to={`/artist/${track.artists[0].id}`}>
-            <User className="h-3.5 w-3.5" /> Go to artist
-          </Link>
-        </Item>
-      )}
-      <Item onSelect={onShowCredits}>
-        <FileText className="h-3.5 w-3.5" /> Credits…
-      </Item>
-      <ShareSubmenu parts={parts} onCopy={copyLink} onOpen={openOnTidal} />
-      {showSelect && (
+      {showSelect && tidalTrack && (
         <Item onSelect={() => selection.toggle(track)}>
           <CheckSquare
             className={cn("h-3.5 w-3.5", isSelected && "text-primary")}
