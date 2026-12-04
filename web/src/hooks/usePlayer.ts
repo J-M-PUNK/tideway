@@ -6,6 +6,7 @@ import type {
   Track,
 } from "@/api/types";
 import { api } from "@/api/client";
+import { isLocalTrackId } from "@/lib/utils";
 import { subscribeEvents } from "@/api/eventStream";
 import { useContinuePlayingPref } from "./useContinuePlayingPref";
 import { useSleepTimer } from "./useSleepTimer";
@@ -323,13 +324,16 @@ export function shuffleTracks(tracks: Track[]): Track[] {
  *   - Track radio empty AND the just-played track has no artist to
  *     fall back on (rare — raw uploads sometimes lack metadata).
  *   - Both radio endpoints failed or returned empty.
+ *   - The just-played track is a local-library file: Tidal has no
+ *     radio for a track outside its catalog, so the queue ends the
+ *     way it does with the setting off.
  */
 export async function fetchRadioTakeover(
   cur: PlayerState,
 ): Promise<{ newQueue: Track[]; index: number; source: PlaySource } | null> {
   if (cur.queue.length === 0) return null;
   const lastTrack = cur.queue[cur.queueIndex];
-  if (!lastTrack) return null;
+  if (!lastTrack || isLocalTrackId(lastTrack.id)) return null;
   const playedIds = new Set(cur.queue.map((t) => t.id));
 
   let radio: Track[] | null = null;
@@ -965,14 +969,17 @@ export function usePlayer() {
         artist: artistName,
         album: track.album?.name ?? "",
         duration_ms: Math.round((track.duration ?? 0) * 1000),
-        // `album.cover` is already a full resources.tidal.com URL
-        // (the backend expands the UUID when it serializes the
-        // track). MPRIS puts it in `mpris:artUrl` and macOS Now
-        // Playing fetches it, so desktop media widgets and Control
-        // Center show the album art. Omitted when the track has no
-        // cover — build_metadata drops an empty artUrl rather than
-        // sending "".
-        artwork_url: track.album?.cover ?? undefined,
+        // A Tidal `album.cover` is already a full resources.tidal.com
+        // URL (the backend expands the UUID when it serializes the
+        // track); a local-library cover is a path on this server,
+        // made absolute here because the OS fetches it, not the page.
+        // MPRIS puts it in `mpris:artUrl` and macOS Now Playing
+        // fetches it, so desktop media widgets and Control Center show
+        // the album art. Omitted when the track has no cover —
+        // build_metadata drops an empty artUrl rather than sending "".
+        artwork_url: track.album?.cover
+          ? new URL(track.album.cover, window.location.origin).href
+          : undefined,
       })
       .catch(() => {
         /* fire-and-forget */

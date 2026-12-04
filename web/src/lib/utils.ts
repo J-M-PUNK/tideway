@@ -26,6 +26,13 @@ export function formatDuration(sec: number): string {
  *
  *  Both CDNs send `Access-Control-Allow-Origin: *`, so `useCoverColor`
  *  can still sample the pixels. */
+/** Tracks from the local library (#485) carry a `local:` ID instead
+ *  of a Tidal catalog ID. Anything that asks Tidal about a track
+ *  (favorites, radio, credits, lyrics, play reporting) skips them. */
+export function isLocalTrackId(id: string | null | undefined): boolean {
+  return !!id && id.startsWith("local:");
+}
+
 export function imageUrl(url: string | null | undefined): string | undefined {
   if (!url) return undefined;
   return url;

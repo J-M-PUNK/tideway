@@ -308,6 +308,18 @@ describe("fetchRadioTakeover", () => {
     expect(artistSpy).not.toHaveBeenCalled();
   });
 
+  it("does not seed Tidal radio from a local-library file", async () => {
+    const trackSpy = vi.spyOn(api, "trackRadio");
+    const artistSpy = vi.spyOn(api, "artistRadio");
+    const queue = [_track("1"), _track("local:abc", "")];
+
+    const res = await fetchRadioTakeover(_state({ queue, queueIndex: 1 }));
+
+    expect(res).toBeNull();
+    expect(trackSpy).not.toHaveBeenCalled();
+    expect(artistSpy).not.toHaveBeenCalled();
+  });
+
   it("falls back to ARTIST radio when track radio is empty", async () => {
     vi.spyOn(api, "trackRadio").mockResolvedValue([]);
     vi.spyOn(api, "artistRadio").mockResolvedValue([_track("9", "a1")]);

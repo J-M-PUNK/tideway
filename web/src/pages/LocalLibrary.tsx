@@ -9,10 +9,16 @@ import {
   FolderOpen,
   Music,
   Play,
+  RefreshCw,
   User,
 } from "lucide-react";
 import { api } from "@/api/client";
-import type { LocalFile, LocalVideo, Track } from "@/api/types";
+import type {
+  LocalFile,
+  LocalLibraryResponse,
+  LocalVideo,
+  Track,
+} from "@/api/types";
 import type { OnDownload } from "@/api/download";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -122,12 +128,7 @@ export function LocalLibrary({
 }: {
   onDownload: OnDownload;
 }) {
-  const [data, setData] = useState<{
-    output_dir: string;
-    videos_dir: string;
-    files: LocalFile[];
-    videos: LocalVideo[];
-  } | null>(null);
+  const [data, setData] = useState<LocalLibraryResponse | null>(null);
   const [loadError, setLoadError] = useState<Error | null>(null);
   const [filter, setFilter] = useState("");
   const [musicSort, setMusicSort] = useState<MusicSort>("albums");
@@ -142,6 +143,9 @@ export function LocalLibrary({
   // previously-initialized mode preserves whatever the user had open.
   const initializedRef = useRef<Set<string>>(new Set());
 
+  // Bumped to refetch: after a rescan request, and while a scan runs
+  // so a first scan of a large folder fills the page as it goes.
+  const [reloadTick, setReloadTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
     api.library
@@ -156,7 +160,26 @@ export function LocalLibrary({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadTick]);
+
+  const scanning = !!data?.scan.scanning;
+  useEffect(() => {
+    if (!scanning) return;
+    const timer = window.setTimeout(
+      () => setReloadTick((n) => n + 1),
+      SCAN_REFRESH_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [scanning, data]);
+
+  const rescan = () => {
+    api.library
+      .rescanLocal()
+      .then(() => setReloadTick((n) => n + 1))
+      .catch((err) =>
+        setLoadError(err instanceof Error ? err : new Error(String(err))),
+      );
+  };
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -210,7 +233,9 @@ export function LocalLibrary({
       // sanity; artist view leaves the backend's sort intact
       // (artist → album → track_num), which already reads well.
       for (const [, list] of entries) {
-        list.sort((a, b) => a.track_num - b.track_num);
+        list.sort(
+          (a, b) => a.disc_num - b.disc_num || a.track_num - b.track_num,
+        );
       }
     }
     entries.sort(([a], [b]) => a.localeCompare(b));
@@ -292,11 +317,14 @@ export function LocalLibrary({
     );
 
   const showingMusic = tab === "music";
+  const folderCount = data?.scan.roots.length ?? 0;
   const countText = showingMusic
     ? data
       ? `${data.files.length.toLocaleString()} file${
           data.files.length === 1 ? "" : "s"
-        } · ${formatBytes(totalBytes)} · ${data.output_dir}`
+        } · ${formatBytes(totalBytes)} · ${
+          folderCount > 1 ? `${folderCount} folders` : data.output_dir
+        }${scanning ? " · Scanning…" : ""}`
       : ""
     : data
       ? `${data.videos.length.toLocaleString()} video${
@@ -309,8 +337,27 @@ export function LocalLibrary({
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           {data && <p className="text-sm text-muted-foreground">{countText}</p>}
+          {data && data.scan.unavailable_roots.length > 0 && (
+            <p className="mt-1 text-xs text-amber-500">
+              Not available: {data.scan.unavailable_roots.join(", ")}. Files
+              there are hidden until the folder is back.
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
+          {showingMusic && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={rescan}
+              disabled={scanning}
+              title="Scan the music folders again"
+            >
+              <RefreshCw
+                className={cn("h-4 w-4", scanning && "animate-spin")}
+              />
+            </Button>
+          )}
           <Input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -354,8 +401,8 @@ export function LocalLibrary({
           {data && data.files.length === 0 && (
             <EmptyState
               icon={Music}
-              title="No downloaded tracks yet"
-              description="Tracks you download will show up here. Switch between Albums, Artists, and Recent above."
+              title={scanning ? "Scanning your music folders…" : "No music yet"}
+              description="Tracks you download show up here, along with the music in any folders you add under Settings → Downloads → Music folders."
             />
           )}
           {data && data.files.length > 0 && filtered.length === 0 && (
@@ -559,20 +606,10 @@ function LocalRow({
   const toast = useToast();
 
   const play = () => {
-    if (!file.tidal_id) {
-      toast.show({
-        kind: "info",
-        title: "Can't play this file",
-        description:
-          "This file wasn't downloaded by the app, so it has no Tidal ID. Re-download it to play from here.",
-      });
-      return;
-    }
-    // Build synthetic Track objects for the whole group so the player's
-    // queue works (prev/next within this artist or folder). Tracks without
-    // tidal_id are dropped — the player can't stream them.
-    const queue = files.filter((f) => f.tidal_id).map(toTrack);
-    const start = queue.find((t) => t.id === file.tidal_id) ?? queue[0];
+    // The whole group becomes the queue, so prev/next stay within
+    // this album or artist.
+    const queue = files.map(toTrack);
+    const start = queue[files.indexOf(file)];
     if (start) actions.play(start, queue);
   };
 
@@ -592,10 +629,9 @@ function LocalRow({
 
   return (
     <div
-      onDoubleClick={file.tidal_id ? play : undefined}
+      onDoubleClick={play}
       className={cn(
-        "group grid select-none grid-cols-[40px_4fr_3fr_2fr_80px_auto] items-center gap-3 px-3 py-2 text-sm",
-        file.tidal_id && "cursor-default",
+        "group grid cursor-default select-none grid-cols-[40px_4fr_3fr_2fr_80px_auto] items-center gap-3 px-3 py-2 text-sm",
         rowIndex !== 0 && "border-t border-border/50",
       )}
     >
@@ -603,7 +639,7 @@ function LocalRow({
         <button
           onClick={play}
           className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
-          title={file.tidal_id ? "Play" : "No Tidal ID — cannot play"}
+          title="Play"
         >
           <Play className="h-3.5 w-3.5" fill="currentColor" />
         </button>
@@ -742,6 +778,8 @@ function MusicGroupSection({
     );
   }
   const isCollapsed = collapsed.has(groupKey);
+  const coverFile = files.find((f) => f.has_cover);
+  const localCover = coverFile ? localCoverUrl(coverFile) : null;
 
   let heading = groupKey;
   let subheading: string | null = null;
@@ -782,9 +820,9 @@ function MusicGroupSection({
           <User className="h-6 w-6" />
         </div>
       )
-    ) : resolved?.album?.cover ? (
+    ) : resolved?.album?.cover || localCover ? (
       <img
-        src={imageUrl(resolved.album.cover)}
+        src={imageUrl(resolved?.album?.cover) ?? localCover ?? undefined}
         alt=""
         className="h-12 w-12 shrink-0 rounded-md object-cover"
         loading="lazy"
@@ -899,18 +937,31 @@ function VideoGroupSection({
   );
 }
 
+function localCoverUrl(f: LocalFile): string {
+  return `/api/library/local/cover/${encodeURIComponent(f.local_id)}`;
+}
+
+/** A file as a player Track. A download keeps its Tidal ID, so it
+ *  plays from disk and still gets lyrics, credits and play reporting;
+ *  any other file plays under its local ID. */
 function toTrack(f: LocalFile): Track {
   return {
     kind: "track",
-    id: f.tidal_id ?? f.path,
+    id: f.tidal_id ?? f.local_id,
     name: f.title,
     duration: f.duration,
     track_num: f.track_num,
     explicit: false,
     artists: [{ id: "", name: f.artist }],
-    album: { id: "", name: f.album, cover: null },
+    album: {
+      id: "",
+      name: f.album,
+      cover: f.has_cover ? localCoverUrl(f) : null,
+    },
   };
 }
+
+const SCAN_REFRESH_MS = 2000;
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

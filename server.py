@@ -68,9 +68,15 @@ from app.downloader import DownloadItem, DownloadStatus, Downloader
 from app.http import SESSION, network_error_classes
 from app.lastfm import _LASTFM_CONCURRENCY, LastFmClient
 from app.local_index import LocalIndex
+from app.local_library import (
+    AUDIO_EXTENSIONS as _AUDIO_EXTENSIONS,
+    LocalLibrary,
+    cover_for as _local_cover_for,
+    is_local_id,
+)
 from app import now_playing_state
 from app import search_ranking
-from app.paths import bundled_resource_dir
+from app.paths import bundled_resource_dir, user_data_dir
 from app.play_reporter import PlayReporter, PlaySession, recent_log as play_report_recent_log
 from app.release_keys import TRUSTED_RELEASE_PUBKEYS
 from app.release_verify import SignatureError, verify_artifact
@@ -711,10 +717,22 @@ class DownloadBroker:
 
 broker = DownloadBroker()
 local_index = LocalIndex()
+local_library = LocalLibrary(
+    user_data_dir() / "local_library.json",
+    on_tidal_track=local_index.add,
+)
+
+
+def _local_library_roots(s: Settings) -> list[Path]:
+    """The output folder first, then the folders added in Settings."""
+    return [Path(s.output_dir).expanduser()] + [
+        Path(folder).expanduser() for folder in s.local_library_folders
+    ]
 
 
 def _on_file_ready(track_id: str, path: Path) -> None:
     local_index.add(track_id, path)
+    local_library.add_file(path)
     # Push a live event so open clients can flip the "downloaded" dot on
     # every row for this track ID without polling.
     broker._publish({"type": "downloaded", "track_id": track_id})
@@ -864,7 +882,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     _hotkey_bus.bind_loop(asyncio.get_running_loop())
     output_root = Path(settings.output_dir).expanduser()
     _cleanup_part_files(output_root)
-    local_index.start_scan(output_root)
+    local_library.set_roots(_local_library_roots(settings))
 
     # Load the AutoEQ profile catalog from BOTH the bundled
     # snapshot (~7 starter profiles) AND the user's cache dir
@@ -4956,6 +4974,10 @@ def play_report_start(req: dict) -> dict:
 @app.post("/api/play-report/stop")
 def play_report_stop(req: PlayReportStopRequest) -> dict:
     _require_auth()
+    if is_local_id(req.track_id):
+        # Tidal only counts plays of its own catalog; a local file has
+        # no product ID to report, and the frontend doesn't send them.
+        raise HTTPException(status_code=422, detail="Not a Tidal track")
     play_reporter.record(
         PlaySession(
             session_id=req.session_id,
@@ -5588,6 +5610,15 @@ _pcm_player_singleton: Optional[PCMPlayer] = None
 _cross_device_pause_device: Optional[str] = None
 
 
+def _local_path_for_track(track_id: str) -> Optional[str]:
+    """Where the player finds a track on disk: a library file for a
+    local ID, a download for a Tidal ID. None means stream from Tidal
+    (and, for a local ID, that the file is gone)."""
+    tid = str(track_id)
+    path = local_library.path_for(tid) if is_local_id(tid) else local_index.get(tid)
+    return str(path) if path is not None else None
+
+
 def _native_player() -> PCMPlayer:
     """Return the PCMPlayer singleton. Lazily constructed on first
     call; subsequent calls reuse it for the lifetime of the process.
@@ -5605,9 +5636,7 @@ def _native_player() -> PCMPlayer:
             )
         _pcm_player_singleton = PCMPlayer(
             lambda: tidal.session,
-            local_lookup=lambda tid: str(local_index.get(str(tid)))
-            if local_index.get(str(tid))
-            else None,
+            local_lookup=_local_path_for_track,
             quality_clamp=tidal.clamp_quality_to_subscription,
             # Lets the playback resolve path recover from an expired
             # token (refresh + retry once) the same way the download
@@ -6106,9 +6135,21 @@ def now_playing_update(payload: _NowPlayingMetadata) -> dict:
     return {"ok": True}
 
 
+def _refuse_local_track_on_tidal_connect(track_id: str) -> None:
+    """A Tidal Connect device fetches audio from Tidal by catalog ID,
+    so a file from the local library has nothing for it to fetch."""
+    if is_local_id(str(track_id)) and (_tcr_active() or _tc_active()):
+        raise HTTPException(
+            status_code=409,
+            detail="Local files can't play on a Tidal Connect device. "
+            "Switch the output to this computer or a DLNA device.",
+        )
+
+
 @app.post("/api/player/load")
 def player_load(req: _PlayerLoadRequest) -> dict:
     _require_local_access()
+    _refuse_local_track_on_tidal_connect(req.track_id)
     if _tcr_active():
         from app.audio.tidal_connect_real import get_manager
         try:
@@ -6169,6 +6210,7 @@ def player_play_track(req: _PlayerLoadRequest) -> dict:
     device resumes pulling instead of letting new FLAC frames pile
     up in the ring buffer behind a still-paused renderer."""
     _require_local_access()
+    _refuse_local_track_on_tidal_connect(req.track_id)
     if _tcr_active():
         from app.audio.tidal_connect_real import get_manager as _tcr_get
         try:
@@ -9050,31 +9092,6 @@ def remove_album_from_collection(collection_id: str, album_id: str) -> dict:
     return {"ok": True}
 
 
-# Cache of (path, mtime_ns, size) -> tags dict, shared across /api/library/local
-# calls so repeat loads don't re-open every file. Keyed by absolute path; an
-# mtime mismatch invalidates the entry (covers re-tags, file replacements).
-_LOCAL_TAG_CACHE: dict[str, tuple[int, int, dict]] = {}
-_LOCAL_TAG_CACHE_LOCK = threading.Lock()
-
-
-def _read_cached_tags(path: Path, stat_result) -> Optional[dict]:
-    from app.metadata import read_track_tags
-
-    key = str(path)
-    mtime_ns = getattr(stat_result, "st_mtime_ns", int(stat_result.st_mtime * 1_000_000_000))
-    size = stat_result.st_size
-    with _LOCAL_TAG_CACHE_LOCK:
-        cached = _LOCAL_TAG_CACHE.get(key)
-        if cached and cached[0] == mtime_ns and cached[1] == size:
-            return cached[2]
-    tags = read_track_tags(path)
-    if tags is None:
-        return None
-    with _LOCAL_TAG_CACHE_LOCK:
-        _LOCAL_TAG_CACHE[key] = (mtime_ns, size, tags)
-    return tags
-
-
 _VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mov", ".webm", ".mkv"}
 
 
@@ -9136,99 +9153,55 @@ def _scan_local_videos(root: Path) -> list[dict]:
 
 @app.get("/api/library/local")
 def library_local() -> dict:
-    """List the user's downloaded audio + video files. The frontend's
-    Local Library page groups audio by artist/album and renders videos
-    in a dedicated section so the user can browse what's actually on
-    disk (as opposed to what they've favorited in Tidal).
-
-    Audio tags come from mutagen, cached by (path, mtime, size) so a
-    second load is effectively free. Videos come from the
-    _scan_local_videos helper which parses the "<Artist> - <Title>"
-    filename the downloader writes.
+    """The local library (app/local_library.py): audio files in the
+    output folder and the music folders added in Settings, plus the
+    downloaded videos. The audio list is whatever the last scan found,
+    so this returns at once even for a large share; `scan` says whether
+    a scan is still running and which folders were unavailable.
     """
     _require_local_access()
-    import os as _os
-
-    root = Path(settings.output_dir).expanduser()
     videos_root = Path(settings.videos_dir).expanduser()
-    videos = _scan_local_videos(videos_root)
-    files: list[dict] = []
-    if not root.is_dir():
-        return {
-            "output_dir": str(root),
-            "videos_dir": str(videos_root),
-            "files": [],
-            "videos": videos,
-        }
-    stack: list[Path] = [root]
-    while stack:
-        current = stack.pop()
-        try:
-            with _os.scandir(current) as it:
-                for entry in it:
-                    try:
-                        if entry.is_dir(follow_symlinks=False):
-                            stack.append(Path(entry.path))
-                            continue
-                        if not entry.is_file(follow_symlinks=False):
-                            continue
-                        ext = _os.path.splitext(entry.name)[1].lower()
-                        if ext not in _AUDIO_EXTENSIONS:
-                            continue
-                        st = entry.stat()
-                        path = Path(entry.path)
-                        tags = _read_cached_tags(path, st)
-                        if tags is None:
-                            continue
-                        # Fall back to folder names for untagged or
-                        # partially-tagged files — better than dropping them.
-                        parent = path.parent
-                        artist = tags.get("artist") or (parent.parent.name if parent != root else "")
-                        album = tags.get("album") or parent.name
-                        title = tags.get("title") or path.stem
-                        if not artist:
-                            continue
-                        try:
-                            rel = str(path.relative_to(root))
-                        except ValueError:
-                            rel = entry.name
-                        files.append({
-                            "path": str(path),
-                            "relative_path": rel,
-                            "title": title,
-                            "artist": artist,
-                            "album": album,
-                            "album_artist": tags.get("album_artist"),
-                            "track_num": tags.get("track_num") or 0,
-                            "tidal_id": tags.get("tidal_id"),
-                            "duration": tags.get("duration") or 0,
-                            "size_bytes": st.st_size,
-                            "ext": ext,
-                            # mtime lets the frontend offer a
-                            # "Recent" sort (newest → oldest) without
-                            # needing a second round-trip. Seconds
-                            # since epoch; JSON-clean.
-                            "mtime": st.st_mtime,
-                        })
-                    except OSError:
-                        continue
-        except OSError:
-            continue
-    # Sort deterministically: artist → album → track_num → title. This is
-    # what the frontend expects to render without re-sorting on every tab
-    # switch.
+    files = [t.to_dict() for t in local_library.tracks()]
+    # artist -> album -> disc -> track_num -> title, which is the order
+    # the page renders in without re-sorting on every tab switch.
     files.sort(key=lambda f: (
         f["artist"].lower(),
         (f["album"] or "").lower(),
+        f["disc_num"],
         f["track_num"],
         f["title"].lower(),
     ))
     return {
-        "output_dir": str(root),
+        "output_dir": str(Path(settings.output_dir).expanduser()),
         "videos_dir": str(videos_root),
         "files": files,
-        "videos": videos,
+        "videos": _scan_local_videos(videos_root),
+        "scan": local_library.status(),
     }
+
+
+@app.post("/api/library/local/rescan")
+def library_local_rescan() -> dict:
+    _require_local_access()
+    local_library.rescan()
+    return local_library.status()
+
+
+@app.get("/api/library/local/cover/{local_id}")
+def library_local_cover(local_id: str) -> Response:
+    """Artwork for a local track: its embedded cover, else a cover
+    image in its folder."""
+    _require_local_access()
+    path = local_library.path_for(local_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Unknown local track")
+    found = _local_cover_for(path)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No artwork")
+    data, mime = found
+    # The ID is derived from the path, not the content, so a re-tagged
+    # file keeps its URL: revalidate rather than cache forever.
+    return Response(content=data, media_type=mime, headers={"Cache-Control": "no-cache"})
 
 
 # ---------------------------------------------------------------------------
@@ -11406,9 +11379,6 @@ def resume_downloads() -> dict:
     return {"paused": False}
 
 
-_AUDIO_EXTENSIONS = {".flac", ".m4a", ".mp4", ".mp3", ".ogg", ".opus", ".aac", ".wav"}
-
-
 @app.get("/api/downloads/stats")
 def download_stats() -> dict:
     """Aggregate size + file count of audio files under the configured
@@ -11580,6 +11550,7 @@ def list_qualities() -> list[dict]:
 class SettingsPayload(BaseModel):
     output_dir: Optional[str] = None
     videos_dir: Optional[str] = None
+    local_library_folders: Optional[list[str]] = None
     filename_template: Optional[str] = None
     create_album_folders: Optional[bool] = None
     album_folder_includes_artist: Optional[bool] = None
@@ -11758,6 +11729,29 @@ def update_settings(payload: SettingsPayload) -> dict:
         if resolved.resolve() in forbidden or absolute_parent in forbidden:
             raise HTTPException(status_code=400, detail=f"videos_dir not allowed: {resolved}")
         patch["videos_dir"] = str(resolved)
+    # Library folders are only read, so unlike output_dir they need not
+    # be writable, and need not exist right now either: a NAS share that
+    # isn't mounted yet is a valid folder to add. Paths are normalised
+    # and de-duplicated so the scan and the list in Settings agree.
+    if "local_library_folders" in patch:
+        raw_folders = patch["local_library_folders"]
+        if not isinstance(raw_folders, list):
+            raise HTTPException(status_code=400, detail="local_library_folders must be a list")
+        folders: list[str] = []
+        for raw in raw_folders:
+            if not isinstance(raw, str) or not raw.strip():
+                raise HTTPException(
+                    status_code=400, detail="local_library_folders entries must be non-empty strings"
+                )
+            folder = Path(raw.strip()).expanduser()
+            if not folder.is_absolute():
+                raise HTTPException(
+                    status_code=400, detail=f"Library folder must be an absolute path: {raw}"
+                )
+            normalised = str(Path(os.path.abspath(str(folder))))
+            if normalised not in folders:
+                folders.append(normalised)
+        patch["local_library_folders"] = folders
     # Clamp concurrent_downloads to [1, MAX_WORKER_THREADS] so the UI
     # can't push past the worker-pool ceiling.
     if "concurrent_downloads" in patch:
@@ -11778,12 +11772,15 @@ def update_settings(payload: SettingsPayload) -> dict:
         prev_exclusive = bool(data.get("exclusive_mode", False))
         prev_force_volume = bool(data.get("force_volume", False))
         prev_filters = {k: data.get(k) for k in _CONTENT_FILTER_SETTINGS}
+        prev_library_roots = _local_library_roots(settings)
         data.update(patch)
         new_settings = Settings(**data)
         save_settings(new_settings)
         settings = new_settings
         downloader.settings = new_settings
     downloader.gate.set_limit(new_settings.concurrent_downloads)
+    if _local_library_roots(new_settings) != prev_library_roots:
+        local_library.set_roots(_local_library_roots(new_settings))
     if any(
         getattr(new_settings, k) != prev_filters[k] for k in _CONTENT_FILTER_SETTINGS
     ):

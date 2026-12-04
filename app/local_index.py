@@ -1,58 +1,25 @@
 """Index of downloaded tracks on disk, keyed by Tidal track ID.
 
-The downloader writes a TIDAL_TRACK_ID tag into every file we produce. This
-module scans the output directory at startup and builds a map from track ID
-to file path so the player can decide whether to serve a local file or fall
-back to a Tidal preview stream.
+The downloader writes a TIDAL_TRACK_ID tag into every file we produce.
+This maps track ID to file path so the player can play a Tidal track
+from disk when it has been downloaded. It is filled by the downloader
+as files finish and by the local library scan (app/local_library.py),
+which reads the same tag while it indexes the music folders.
 
 Thread-safe: writes happen from the download worker threads, reads happen
 from FastAPI request handlers. A single lock guards both.
 """
 from __future__ import annotations
 
-import os
 import threading
 from pathlib import Path
 from typing import Optional
-
-from app.metadata import read_track_id
-
-_AUDIO_EXTS = {".flac", ".m4a", ".mp3", ".mp4"}
 
 
 class LocalIndex:
     def __init__(self) -> None:
         self._by_id: dict[str, Path] = {}
         self._lock = threading.Lock()
-        self._scan_done = threading.Event()
-
-    def start_scan(self, root: Path) -> None:
-        """Kick off a background scan of `root` for tagged audio files."""
-        threading.Thread(target=self._scan, args=(root,), daemon=True).start()
-
-    def _scan(self, root: Path) -> None:
-        try:
-            if not root.exists():
-                return
-            # Walk with followlinks=False so a symlinked sibling folder
-            # inside the music library can't trap us in a cycle.
-            for dirpath, _dirs, files in os.walk(root, followlinks=False):
-                for name in files:
-                    path = Path(dirpath) / name
-                    try:
-                        if path.suffix.lower() not in _AUDIO_EXTS:
-                            continue
-                        tid = read_track_id(path)
-                        if not tid:
-                            continue
-                        with self._lock:
-                            existing = self._by_id.get(tid)
-                            if existing is None or not existing.exists():
-                                self._by_id[tid] = path
-                    except Exception:
-                        continue
-        finally:
-            self._scan_done.set()
 
     def add(self, track_id: str, path: Path) -> None:
         with self._lock:

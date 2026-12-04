@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { OnDownload } from "@/api/download";
 import type { StreamInfo } from "@/api/types";
-import { formatDuration, imageUrl } from "@/lib/utils";
+import { formatDuration, imageUrl, isLocalTrackId } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -87,6 +87,9 @@ export function NowPlaying({
   } = usePlayerMeta();
   const actions = usePlayerActions();
   const isLocal = useIsDownloaded(track?.id ?? "");
+  // A file from the local library: no Tidal album/artist pages to
+  // link to, nothing to favorite or download.
+  const isLibraryFile = isLocalTrackId(track?.id);
   // Shared credits-dialog state, opened by the right-click menu on the
   // current-track info block. Kept at this level so closing the menu
   // doesn't tear down the dialog.
@@ -147,7 +150,7 @@ export function NowPlaying({
                 className="min-w-0 animate-track-change"
               >
                 <div className="truncate text-sm font-semibold">
-                  {track.album ? (
+                  {track.album && !isLibraryFile ? (
                     <Link
                       to={`/album/${track.album.id}`}
                       className="hover:underline"
@@ -160,11 +163,18 @@ export function NowPlaying({
                 </div>
                 <div className="truncate text-xs text-muted-foreground">
                   {track.artists.map((a, i) => (
-                    <span key={a.id}>
+                    <span key={`${a.id}-${i}`}>
                       {i > 0 && ", "}
-                      <Link to={`/artist/${a.id}`} className="hover:underline">
-                        {a.name}
-                      </Link>
+                      {isLibraryFile ? (
+                        a.name
+                      ) : (
+                        <Link
+                          to={`/artist/${a.id}`}
+                          className="hover:underline"
+                        >
+                          {a.name}
+                        </Link>
+                      )}
                     </span>
                   ))}
                   {isLocal && (
@@ -175,20 +185,24 @@ export function NowPlaying({
                 </div>
               </div>
               <div className="flex items-center">
-                <HeartButton
-                  kind="track"
-                  id={track.id}
-                  size="sm"
-                  tone="foreground"
-                />
-                <DownloadButton
-                  kind="track"
-                  id={track.id}
-                  onPick={onDownload}
-                  iconOnly
-                  variant="ghost"
-                  mediaTags={track.media_tags}
-                />
+                {!isLibraryFile && (
+                  <>
+                    <HeartButton
+                      kind="track"
+                      id={track.id}
+                      size="sm"
+                      tone="foreground"
+                    />
+                    <DownloadButton
+                      kind="track"
+                      id={track.id}
+                      onPick={onDownload}
+                      iconOnly
+                      variant="ghost"
+                      mediaTags={track.media_tags}
+                    />
+                  </>
+                )}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -321,7 +335,10 @@ export function NowPlaying({
           >
             <ListMusic className="h-4 w-4" />
           </Button>
-          <StreamingQualityPicker isLocal={isLocal} streamInfo={streamInfo} />
+          <StreamingQualityPicker
+            isLocal={isLocal || isLibraryFile}
+            streamInfo={streamInfo}
+          />
           <SleepTimerButton />
           <OutputDevicePicker />
           <VolumeControl
@@ -507,7 +524,7 @@ function StreamingQualityPicker({
     return (
       <div
         className="flex items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-primary"
-        title="Playing the local file at its downloaded quality"
+        title="Playing the file on disk at its own quality"
       >
         <AudioLines className="h-3 w-3" /> {pillLabel}
       </div>

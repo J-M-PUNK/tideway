@@ -231,11 +231,14 @@ dropped, so the same template renders a clean `Artist - Title`.
 ![Downloads queue](assets/screenshots/downloads-queue.png)
 
 **On this device.** Everything you've downloaded is browsable from
-a dedicated page that reads tags directly off disk. Music groups
-by album (or by artist, or sorted by date added), and videos sit
-on their own tab. Tracks play locally without round-tripping
-through Tidal's streaming endpoints, so they keep working offline
-and don't count toward any per-day stream cap. **Offline mode** in
+a dedicated page that reads tags directly off disk, and so is any
+music you already have: add folders under Settings → Downloads →
+Music folders (a mounted NAS share works too) and their FLAC, ALAC,
+MP3, Ogg, Opus, WAV and AIFF files play alongside your Tidal
+library. Music groups by album (or by artist, or sorted by date
+added), and videos sit on their own tab. Tracks play locally
+without round-tripping through Tidal's streaming endpoints, so they
+keep working offline and don't count toward any per-day stream cap. **Offline mode** in
 Settings hides everything that needs Tidal, so you can play and
 manage your downloads without signing in.
 

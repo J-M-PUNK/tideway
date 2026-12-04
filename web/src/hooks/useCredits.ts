@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api/client";
+import { isLocalTrackId } from "@/lib/utils";
 import type { CreditEntry } from "@/api/types";
 
 // Module-level cache + in-flight dedup, mirroring useLyrics. Closing and
@@ -55,12 +56,14 @@ function fetchOnce(trackId: string): Promise<CreditEntry[]> {
  * can render a spinner; cached results are synchronous on subsequent calls.
  */
 export function useCredits(
-  trackId: string | null | undefined,
+  requestedId: string | null | undefined,
   enabled = true,
 ): {
   credits: CreditEntry[] | null;
   loading: boolean;
 } {
+  // A local file has no Tidal credits to fetch.
+  const trackId = isLocalTrackId(requestedId) ? null : requestedId;
   const [, forceRender] = useState(0);
 
   useEffect(() => {

@@ -111,6 +111,10 @@ def _platform_videos_dir() -> str:
 class Settings:
     output_dir: str = field(default_factory=_default_output_dir)
     videos_dir: str = field(default_factory=_default_videos_dir)
+    # Extra folders the local library scans for music besides
+    # output_dir (#485): an existing collection, a mounted NAS share.
+    # Files there play like downloads and show under On this device.
+    local_library_folders: list[str] = field(default_factory=list)
     filename_template: str = "{artist} - {title}"
     create_album_folders: bool = True
     # When `create_album_folders` is on, prefix the folder name with

@@ -485,6 +485,13 @@ export function SettingsPage({ onLogout }: { onLogout: () => void }) {
                 />
               </Field>
             </Section>
+
+            <MusicFoldersSection
+              folders={settings.local_library_folders}
+              onChange={(local_library_folders) =>
+                patch({ local_library_folders })
+              }
+            />
           </TabsContent>
 
           <TabsContent value="library" className="mt-0">
@@ -718,6 +725,74 @@ function FilenameTemplateHint({
         <code className="break-all">{preview}</code>
       </div>
     </div>
+  );
+}
+
+/** Folders the local library scans besides the output folder (#485).
+ *  Paths are typed rather than picked: the app has no native folder
+ *  dialog, and a NAS mount point is often easier to paste anyway. */
+function MusicFoldersSection({
+  folders,
+  onChange,
+}: {
+  folders: string[];
+  onChange: (folders: string[]) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const add = () => {
+    const folder = draft.trim();
+    if (!folder) return;
+    if (!folders.includes(folder)) onChange([...folders, folder]);
+    setDraft("");
+  };
+  return (
+    <Section
+      title="Music folders"
+      icon={LibraryIcon}
+      description="Folders with music you already have, such as a collection on this computer or a mounted NAS share. Tideway scans them alongside the output folder, and their tracks play from On this device."
+    >
+      {folders.length > 0 && (
+        <ul className="flex flex-col gap-1.5">
+          {folders.map((folder) => (
+            <li
+              key={folder}
+              className="flex items-center gap-2 rounded-md border border-border/50 px-3 py-1.5 text-sm"
+            >
+              <span className="min-w-0 flex-1 truncate" title={folder}>
+                {folder}
+              </span>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-7 w-7"
+                onClick={() => onChange(folders.filter((f) => f !== folder))}
+                aria-label={`Remove ${folder}`}
+                title="Remove"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add();
+        }}
+      >
+        <Input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="/path/to/music"
+          aria-label="Folder to add"
+        />
+        <Button type="submit" variant="secondary" disabled={!draft.trim()}>
+          <Plus className="mr-1 h-4 w-4" /> Add
+        </Button>
+      </form>
+    </Section>
   );
 }
 

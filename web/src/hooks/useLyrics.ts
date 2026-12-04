@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api/client";
+import { isLocalTrackId } from "@/lib/utils";
 import type { Lyrics } from "@/api/types";
 
 // Module-level cache — shared across LyricsPanel and FullScreenPlayer so
@@ -60,10 +61,12 @@ function fetchOnce(trackId: string): Promise<Lyrics> {
  * that subscribes after the fetch already resolved reads straight from
  * cache with no refetch.
  */
-export function useLyrics(trackId: string | null | undefined): {
+export function useLyrics(requestedId: string | null | undefined): {
   lyrics: Lyrics | null;
   loading: boolean;
 } {
+  // A local file has no Tidal lyrics to fetch; it reads as "none".
+  const trackId = isLocalTrackId(requestedId) ? null : requestedId;
   // Version counter doubles as "cache changed, please re-read".
   const [, forceRender] = useState(0);
 
