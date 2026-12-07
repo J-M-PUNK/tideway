@@ -7,6 +7,7 @@ import {
 import { formatDuration, imageUrl } from "@/lib/utils";
 import { StreamQualityBadge } from "@/components/StreamQualityBadge";
 import { cn } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 /**
  * Compact floating mini-player. Lives in its own pywebview window
@@ -54,7 +55,9 @@ export function MiniPlayerPage() {
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">{track.name}</div>
+          <div className="truncate text-sm font-semibold">
+            {trackTitle(track)}
+          </div>
           <div className="flex items-center gap-2 truncate text-xs text-muted-foreground">
             <span className="truncate">{artists}</span>
             <StreamQualityBadge info={streamInfo} />

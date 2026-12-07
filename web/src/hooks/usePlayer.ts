@@ -17,6 +17,7 @@ import {
   usePlayerPersistence,
   type PersistedState,
 } from "./usePlayerPersistence";
+import { trackTitle } from "@/lib/trackTitle";
 
 /**
  * Player hook. Remote-controls the backend PyAV + sounddevice
@@ -965,7 +966,7 @@ export function usePlayer() {
         : "";
     api.player
       .nowPlaying({
-        title: track.name || "",
+        title: trackTitle(track),
         artist: artistName,
         album: track.album?.name ?? "",
         duration_ms: Math.round((track.duration ?? 0) * 1000),

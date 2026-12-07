@@ -11,6 +11,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { trackTitle } from "@/lib/trackTitle";
 
 /**
  * Duplicate detection + remove-extras UI for an owned playlist.
@@ -42,7 +43,7 @@ export function computeDuplicateGroups(tracks: Track[]): DuplicateGroup[] {
   const groups = new Map<string, { track: Track; indices: number[] }>();
   for (let i = 0; i < tracks.length; i++) {
     const t = tracks[i];
-    const name = (t.name || "").trim().toLowerCase();
+    const name = trackTitle(t).trim().toLowerCase();
     const primary = t.artists[0]?.id ?? "";
     const key = `${name}${primary}${t.explicit ? 1 : 0}`;
     const existing = groups.get(key);
@@ -134,7 +135,9 @@ export function DuplicatesPanel({
             {groups.map((g) => (
               <li key={g.key} className="flex items-center gap-3 py-2 text-sm">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{g.track.name}</div>
+                  <div className="truncate font-medium">
+                    {trackTitle(g.track)}
+                  </div>
                   <div className="truncate text-xs text-muted-foreground">
                     {g.track.artists.map((a) => a.name).join(", ")}
                   </div>

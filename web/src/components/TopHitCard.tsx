@@ -5,6 +5,7 @@ import type { Track, TopHit } from "@/api/types";
 import { PlayMediaButton } from "@/components/PlayMediaButton";
 import { usePlayerActions } from "@/hooks/PlayerContext";
 import { cn, imageUrl } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 /**
  * Hero card for the search page's "Top Result". Larger and busier than
@@ -263,7 +264,7 @@ function TrackCardWrapper({
           play();
         }
       }}
-      aria-label={`Play ${track.name}`}
+      aria-label={`Play ${trackTitle(track)}`}
       className={cn(className, "cursor-pointer text-left")}
     >
       {children}

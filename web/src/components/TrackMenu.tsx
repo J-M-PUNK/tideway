@@ -48,6 +48,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { trackTitle } from "@/lib/trackTitle";
 
 /**
  * A set of menu primitives — Item / Separator / Sub / SubTrigger /
@@ -157,7 +158,7 @@ export function TrackMenuItems({
       return;
     }
     const seed = {
-      name: track.name,
+      name: trackTitle(track),
       cover: track.album?.cover ?? null,
     };
     navigate(`/radio/track/${track.id}`, { state: { seed } });
@@ -208,7 +209,7 @@ export function TrackMenuItems({
           <AddToPlaylistSubmenu
             parts={parts}
             trackId={track.id}
-            trackName={track.name}
+            trackName={trackTitle(track)}
           />
           <Item onSelect={() => favs.toggle("track", track.id)}>
             <Heart
@@ -289,7 +290,9 @@ function TrackHeader({ parts, track }: { parts: MenuParts; track: Track }) {
           )}
         </div>
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold">{track.name}</div>
+          <div className="truncate text-sm font-semibold">
+            {trackTitle(track)}
+          </div>
           <div className="truncate text-xs text-muted-foreground">{artist}</div>
         </div>
       </div>

@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/EmptyState";
 import { cn, imageUrl } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 /**
  * Right-side lyrics panel. Fetches lyrics when the current track changes;
@@ -85,7 +86,9 @@ export function LyricsPanel({
               )}
             </div>
             <div className="min-w-0">
-              <div className="truncate text-sm font-semibold">{track.name}</div>
+              <div className="truncate text-sm font-semibold">
+                {trackTitle(track)}
+              </div>
               <div className="truncate text-xs text-muted-foreground">
                 {track.artists.map((a) => a.name).join(", ")}
               </div>

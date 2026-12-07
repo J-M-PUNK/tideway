@@ -29,6 +29,7 @@ import { queryKeys } from "@/api/queryKeys";
 import { fillRowItems } from "@/lib/pageRowItems";
 import { usePlayerActions, usePlayerMeta } from "@/hooks/PlayerContext";
 import { cn, imageUrl } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 interface Props {
   page: TidalPage;
@@ -394,7 +395,11 @@ function TrackCard({ track, rowTracks }: { track: Track; rowTracks: Track[] }) {
         <button
           type="button"
           onClick={handlePlay}
-          aria-label={isPlaying ? `Pause ${track.name}` : `Play ${track.name}`}
+          aria-label={
+            isPlaying
+              ? `Pause ${trackTitle(track)}`
+              : `Play ${trackTitle(track)}`
+          }
           className={cn(
             "absolute bottom-2 left-2 flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105",
             isPlaying ? "opacity-100" : overlayClass,
@@ -408,7 +413,7 @@ function TrackCard({ track, rowTracks }: { track: Track; rowTracks: Track[] }) {
         />
       </div>
       <div className="min-w-0">
-        <div className="truncate font-semibold">{track.name}</div>
+        <div className="truncate font-semibold">{trackTitle(track)}</div>
         <div className="truncate text-xs text-muted-foreground">
           {track.artists.map((a, i) => (
             <span key={a.id || i}>

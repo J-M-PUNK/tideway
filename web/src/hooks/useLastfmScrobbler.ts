@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { api } from "@/api/client";
 import { usePlayerMeta, usePlayerTime } from "./PlayerContext";
+import { trackTitle } from "@/lib/trackTitle";
 
 /**
  * Wire the player into Last.fm scrobbling.
@@ -50,7 +51,7 @@ export function useLastfmScrobbler(): void {
     api.lastfm
       .nowPlaying({
         artist: primaryArtist(track.artists),
-        title: track.name,
+        title: trackTitle(track),
         album: track.album?.name,
         duration: track.duration,
       })
@@ -75,7 +76,7 @@ export function useLastfmScrobbler(): void {
     api.lastfm
       .scrobble({
         artist: primaryArtist(track.artists),
-        title: track.name,
+        title: trackTitle(track),
         album: track.album?.name,
         duration: track.duration,
         timestamp: startTimestampRef.current,

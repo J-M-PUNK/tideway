@@ -13,6 +13,10 @@ export interface Track {
   kind: "track";
   id: string;
   name: string;
+  /** Tidal's remix / edit label ("Extended Mix", "Live"), kept apart
+   *  from `name`. Show tracks with `trackTitle()` so mixes of the same
+   *  song can be told apart. Null when the track has none. */
+  version?: string | null;
   duration: number;
   track_num: number;
   explicit: boolean;

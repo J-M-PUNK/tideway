@@ -33,6 +33,7 @@ import type {
   TidalPage,
   Track,
 } from "@/api/types";
+import { trackTitle } from "@/lib/trackTitle";
 
 // Allowlist of the only Tidal editorial rows we render on the home
 // page. This is deliberately an allowlist, not a denylist: Tidal
@@ -447,12 +448,14 @@ function TrackPill({
         cover={track.album?.cover ?? null}
         isPlaying={isPlaying}
         busy={false}
-        ariaPlay={isPlaying ? `Pause ${track.name}` : `Play ${track.name}`}
+        ariaPlay={
+          isPlaying ? `Pause ${trackTitle(track)}` : `Play ${trackTitle(track)}`
+        }
         onPlay={() => {
           if (isCurrent) actions.toggle();
           else actions.play(track, rowTracks);
         }}
-        title={track.name}
+        title={trackTitle(track)}
         titleTo={track.album ? `/album/${track.album.id}` : null}
         subtitle={track.artists.map((a) => a.name).join(", ") || null}
         subtitleTo={primaryArtist ? `/artist/${primaryArtist.id}` : null}
@@ -468,7 +471,7 @@ function TrackPill({
                   e.preventDefault();
                   e.stopPropagation();
                 }}
-                aria-label={`More actions for ${track.name}`}
+                aria-label={`More actions for ${trackTitle(track)}`}
                 title="More"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
               >
@@ -490,7 +493,7 @@ function TrackPill({
       />
       <CreditsDialog
         trackId={track.id}
-        trackName={track.name}
+        trackName={trackTitle(track)}
         open={creditsOpen}
         onOpenChange={setCreditsOpen}
       />
