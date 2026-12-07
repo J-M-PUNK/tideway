@@ -42,7 +42,7 @@ fastapi>=0.165.0
 # so every request raised TypeError before reaching a route. Lift this
 # once a FastAPI release passes those arguments by keyword.
 opentelemetry-api<1.46
-uvicorn[standard]>=0.52.4
+uvicorn[standard]>=0.55.0
 sse-starlette>=3.7.1
 # Packaged desktop app — pywebview wraps the web UI in a native window.
 # On Windows it requires WebView2 (preinstalled on Win11, auto-installs
