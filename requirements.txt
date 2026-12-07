@@ -137,7 +137,7 @@ winrt-Windows.Storage.Streams>=4!10.0.28000.2957; sys_platform == "win32"
 # the Linn / Naim side of the streamer market. Optional: if the
 # wheel fails to install, app/audio/upnp.py silently disables the
 # UPnP output path and the rest of the app keeps working.
-async-upnp-client>=0.49.0
+async-upnp-client>=0.49.1
 # Chromecast sender. Used by app/audio/cast.py for device discovery
 # (mDNS via zeroconf) and the Cast Application Framework control
 # channel. We hand the Cast device an HTTP URL serving Tideway's
