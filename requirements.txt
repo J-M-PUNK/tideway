@@ -35,7 +35,7 @@ orjson>=3.13.0
 # bump here wants a live AOTY check, not just the test suite.
 curl-cffi>=0.16.3,<0.17
 pillow>=13.0.0
-fastapi>=0.165.0
+fastapi>=0.165.1
 # FastAPI's built-in telemetry (fastapi/telemetry/_asgi.py, 0.165.x)
 # calls opentelemetry._logs.get_logger() with positional arguments.
 # opentelemetry-api 1.46.0 made everything after the name keyword-only,
