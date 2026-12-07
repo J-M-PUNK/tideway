@@ -59,6 +59,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { trackTitle } from "@/lib/trackTitle";
 
 interface Props {
   tracks: Track[];
@@ -506,7 +507,15 @@ function TrackRow({
                   isCurrent ? "text-primary" : "text-foreground",
                 )}
               >
-                <span className="truncate">{track.name}</span>
+                <span className="truncate" title={trackTitle(track)}>
+                  {track.name}
+                  {track.version && (
+                    <span className="font-normal text-muted-foreground">
+                      {" "}
+                      ({track.version})
+                    </span>
+                  )}
+                </span>
                 {isDownloaded && (
                   <span
                     title="Downloaded — plays from disk"
@@ -616,7 +625,7 @@ function TrackRow({
       </ContextMenuContent>
       <CreditsDialog
         trackId={track.id}
-        trackName={track.name}
+        trackName={trackTitle(track)}
         open={creditsOpen}
         onOpenChange={setCreditsOpen}
       />

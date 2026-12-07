@@ -11,6 +11,7 @@ import type {
 } from "@/api/types";
 import { useSearchHistory } from "@/hooks/useSearchHistory";
 import { cn, imageUrl } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 /**
  * Inline typeahead dropdown that hangs under the NavBar's search
@@ -335,7 +336,7 @@ function SuggestionRow({
   let round = false;
 
   if (row.kind === "track") {
-    title = row.item.name;
+    title = trackTitle(row.item);
     subtitle = `Song · ${row.item.artists.map((a) => a.name).join(", ")}`;
     cover = row.item.album?.cover ?? null;
   } else if (row.kind === "album") {

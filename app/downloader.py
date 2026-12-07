@@ -2164,7 +2164,11 @@ def _populate_item_from_track(
     playlist enqueue paths; everything else leaves them at the
     0 / "" defaults so {playlist_num} renders empty off a playlist."""
     resolved_album = album_obj or getattr(track, "album", None)
-    item.title = track.name
+    # full_name is "Title (Version)" when Tidal has a remix or edit
+    # label. It feeds both the title tag and the file name, so two mixes
+    # of one song get separate files instead of the second one being
+    # skipped as "already downloaded" onto the first one's file.
+    item.title = getattr(track, "full_name", None) or track.name
     item.artist = _artist_names(track)
     item.album = _album_name(resolved_album)
     item.track_num = getattr(track, "track_num", 0)

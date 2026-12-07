@@ -22,6 +22,7 @@ import type {
   Track,
 } from "@/api/types";
 import { imageUrl, cn } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 type Action = {
   kind: "action";
@@ -321,7 +322,7 @@ function PaletteRow({
     subtitle = row.hint;
     Icon = row.icon;
   } else if (row.kind === "track") {
-    title = row.item.name;
+    title = trackTitle(row.item);
     subtitle = `Track · ${row.item.artists.map((a) => a.name).join(", ")}`;
     cover = row.item.album?.cover ?? null;
   } else if (row.kind === "album") {

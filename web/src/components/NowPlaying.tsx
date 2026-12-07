@@ -59,6 +59,7 @@ import {
   type StreamingQuality,
 } from "@/hooks/useUiPreferences";
 import { cn } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 export function NowPlaying({
   onToggleQueue,
@@ -155,10 +156,10 @@ export function NowPlaying({
                       to={`/album/${track.album.id}`}
                       className="hover:underline"
                     >
-                      {track.name}
+                      {trackTitle(track)}
                     </Link>
                   ) : (
-                    track.name
+                    trackTitle(track)
                   )}
                 </div>
                 <div className="truncate text-xs text-muted-foreground">
@@ -242,7 +243,7 @@ export function NowPlaying({
         </ContextMenu>
         <CreditsDialog
           trackId={track.id}
-          trackName={track.name}
+          trackName={trackTitle(track)}
           open={creditsOpen}
           onOpenChange={setCreditsOpen}
         />

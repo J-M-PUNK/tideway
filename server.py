@@ -1671,6 +1671,11 @@ def track_to_dict(t) -> dict:
         "kind": "track",
         "id": str(t.id),
         "name": t.name,
+        # Tidal keeps a remix or edit label ("Extended Mix", "Live")
+        # apart from the title, so an album with several mixes of one
+        # song has identical names. The frontend shows it next to the
+        # name; without it those tracks can't be told apart.
+        "version": _first(lambda: t.version) or None,
         "duration": _first(lambda: t.duration) or 0,
         "track_num": _first(lambda: t.track_num) or 0,
         "explicit": bool(_first(lambda: t.explicit)),
@@ -12175,6 +12180,7 @@ def _raw_entry_to_item(entry: Any) -> Optional[dict]:
                 "kind": "track",
                 "id": str(data.get("id") or ""),
                 "name": data.get("title") or "",
+                "version": data.get("version") or None,
                 "duration": int(data.get("duration") or 0),
                 "track_num": int(data.get("trackNumber") or 0),
                 "explicit": bool(data.get("explicit")),

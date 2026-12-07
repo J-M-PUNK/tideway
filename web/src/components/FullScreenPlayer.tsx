@@ -38,6 +38,7 @@ import {
   imageUrl,
   isLocalTrackId,
 } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 // Right-pane tab in the full-screen player. Matches the affordance
 // the official Tidal desktop client surfaces in the same view —
@@ -213,7 +214,7 @@ export function FullScreenPlayer({
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div className="min-w-0">
               <div className="truncate text-base font-semibold">
-                {track.name}
+                {trackTitle(track)}
               </div>
               <div className="truncate text-sm text-foreground/70">
                 {track.artists.map((a, i) => (

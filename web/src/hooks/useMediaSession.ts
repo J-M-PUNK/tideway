@@ -5,6 +5,7 @@ import {
   usePlayerTime,
 } from "./PlayerContext";
 import { imageUrl } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 /**
  * Bridges the player into the browser's MediaSession API so the OS exposes
@@ -53,7 +54,7 @@ export function useMediaSession() {
       return;
     }
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: track.name,
+      title: trackTitle(track),
       artist: track.artists.map((a) => a.name).join(", "),
       album: track.album?.name || "",
       artwork: artworkSet(track.album?.cover ?? null),

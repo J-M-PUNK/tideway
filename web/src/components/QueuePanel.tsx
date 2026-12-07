@@ -5,6 +5,7 @@ import { formatDuration, imageUrl } from "@/lib/utils";
 import { useIsDownloaded } from "@/hooks/useDownloadedSet";
 import { usePlayerActions, usePlayerMeta } from "@/hooks/PlayerContext";
 import { cn } from "@/lib/utils";
+import { trackTitle } from "@/lib/trackTitle";
 
 export function QueuePanel({
   open,
@@ -168,7 +169,7 @@ function QueueRow({
             isCurrent ? "font-semibold text-primary" : "text-foreground",
           )}
         >
-          <span className="truncate">{track.name}</span>
+          <span className="truncate">{trackTitle(track)}</span>
           {downloaded && (
             <span className="shrink-0 rounded-sm bg-primary/15 px-1 py-0.5 text-[8px] font-bold uppercase text-primary">
               Saved
