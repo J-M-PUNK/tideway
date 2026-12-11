@@ -24,6 +24,7 @@ import { useTrackSelection } from "@/hooks/useTrackSelection";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { HeartButton, useArrivalPulse } from "@/components/HeartButton";
 import { CreditsDialog } from "@/components/CreditsDialog";
+import { VirtualList } from "@/components/VirtualList";
 import { cn } from "@/lib/utils";
 import {
   CONTEXT_MENU_PARTS,
@@ -40,7 +41,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   DndContext,
   closestCenter,
@@ -50,7 +51,6 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   arrayMove,
   SortableContext,
@@ -213,9 +213,12 @@ export function TrackList({
       return (
         <div className="flex flex-col">
           {header}
-          <VirtualRows tracks={visibleTracks} rowIds={rowIds}>
-            {(idx) => body[idx]}
-          </VirtualRows>
+          <VirtualList
+            count={visibleTracks.length}
+            estimateSize={ROW_HEIGHT_PX}
+            rowKey={(idx) => rowIds[idx]}
+            renderRow={(idx) => body[idx]}
+          />
         </div>
       );
     }
@@ -242,69 +245,6 @@ export function TrackList({
 // only rendering the ~20 visible rows.
 const VIRTUALIZE_AT = 80;
 const ROW_HEIGHT_PX = 56; // approximates py-2 + contents
-
-/**
- * Virtualized row renderer. Finds the nearest `data-scroll-container` —
- * the main element set up in App.tsx — and only mounts the rows
- * intersecting its viewport (plus overscan). For a 2000-track Liked Songs
- * list this drops from ~20k rendered components to ~20.
- */
-function VirtualRows({
-  tracks,
-  rowIds,
-  children,
-}: {
-  tracks: Track[];
-  rowIds: string[];
-  children: (index: number) => React.ReactNode;
-}) {
-  const anchorRef = useRef<HTMLDivElement | null>(null);
-  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
-
-  // useLayoutEffect — the scroll-container lookup + state set must happen
-  // before the browser paints, otherwise there's a visible flash where the
-  // virtualizer renders nothing (first pass) then rows (second pass).
-  useLayoutEffect(() => {
-    const el = anchorRef.current?.closest(
-      "[data-scroll-container]",
-    ) as HTMLElement | null;
-    setScrollEl(el);
-  }, []);
-
-  const virtualizer = useVirtualizer({
-    count: tracks.length,
-    getScrollElement: () => scrollEl,
-    estimateSize: () => ROW_HEIGHT_PX,
-    overscan: 10,
-  });
-
-  // Until we've latched onto the scroll element, render nothing —
-  // getScrollElement would otherwise return null and the virtualizer
-  // logs a warning. The pages already show their own skeleton/loading
-  // state while data fetches.
-  if (!scrollEl) {
-    return <div ref={anchorRef} />;
-  }
-
-  const items = virtualizer.getVirtualItems();
-  const totalHeight = virtualizer.getTotalSize();
-
-  return (
-    <div ref={anchorRef} className="relative" style={{ height: totalHeight }}>
-      {items.map((vi) => (
-        <div
-          key={rowIds[vi.index]}
-          data-index={vi.index}
-          ref={virtualizer.measureElement}
-          className="absolute inset-x-0"
-          style={{ transform: `translateY(${vi.start}px)` }}
-        >
-          {children(vi.index)}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function SortableTracks({
   ids,
