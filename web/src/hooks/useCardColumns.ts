@@ -21,6 +21,25 @@ export function cardColumnsFor(
   );
 }
 
+/**
+ * Height a card adds beyond its square cover: the card's own padding
+ * (p-4, top and bottom), the gap-3 under the cover, a title line and up
+ * to two subtitle lines. The cover itself is the card's width minus its
+ * horizontal padding. Only a starting estimate: rows are measured once
+ * mounted.
+ */
+const CARD_CHROME_PX = 16 + 16 + 12 + 24 + 32;
+const CARD_PADDING_X_PX = 32;
+
+/** Estimated height of one grid row, including the gap below it. */
+export function estimateCardRowHeight(width: number, columns: number): number {
+  if (columns <= 0) return 0;
+  const cardWidth = (width - CARD_GAP_PX * (columns - 1)) / columns;
+  return (
+    Math.max(0, cardWidth - CARD_PADDING_X_PX) + CARD_CHROME_PX + CARD_GAP_PX
+  );
+}
+
 /** `grid-template-columns` for a card grid. With `columns` it is that
  *  many equal columns (a single-row section that has sliced its items
  *  to fit); without, the browser fits as many `minWidth` columns as it
@@ -35,7 +54,7 @@ export function cardGridTemplate(
 
 /**
  * How many cards fit across the element the returned ref is attached
- * to, kept current as it resizes.
+ * to, and that element's width, both kept current as it resizes.
  *
  * Measures the row itself rather than the window. The window says
  * nothing about the sidebar, the queue panel or page padding, and the
@@ -48,7 +67,7 @@ export function cardGridTemplate(
  */
 export function useCardColumns<T extends HTMLElement = HTMLDivElement>(
   minWidth: number = CARD_MIN_WIDTH_PX,
-): [(node: T | null) => void, number] {
+): [(node: T | null) => void, number, number] {
   const [width, setWidth] = useState(0);
   const observer = useRef<ResizeObserver | null>(null);
 
@@ -68,5 +87,5 @@ export function useCardColumns<T extends HTMLElement = HTMLDivElement>(
 
   useEffect(() => () => observer.current?.disconnect(), []);
 
-  return [ref, cardColumnsFor(width, minWidth)];
+  return [ref, cardColumnsFor(width, minWidth), width];
 }
