@@ -40,6 +40,8 @@ import {
   matchesFormat,
 } from "@/components/FormatFilter";
 import { TrackList } from "@/components/TrackList";
+import { VirtualCardGrid } from "@/components/VirtualCardGrid";
+import { VirtualList } from "@/components/VirtualList";
 import { EmptyState } from "@/components/EmptyState";
 import { GridSkeleton, TrackListSkeleton } from "@/components/Skeletons";
 import { useToast } from "@/components/toast";
@@ -58,6 +60,9 @@ type Sort = "recent" | "alpha";
 type View = ViewMode;
 
 const VIEW_KEY_PREFIX = "tideway:library-view:";
+
+/** A `MediaListRow` (48px cover plus py-2) and the 2px gap under it. */
+const LIST_ROW_HEIGHT_PX = 66;
 
 function loadView(section: Section): View {
   try {
@@ -438,22 +443,32 @@ export function Library({ onDownload }: { onDownload: OnDownload }) {
               </Grid>
             </div>
           )}
+          {/* Both views mount only what's near the viewport. A library
+              of a few thousand favorites otherwise mounts every card,
+              and scrolling, filtering and favorite refreshes all pay
+              for the whole set. */}
           {view === "grid" ? (
-            <Grid>
-              {(filtered as (Album | Artist | Playlist)[]).map((item) => (
-                <MediaCard key={item.id} item={item} onDownload={onDownload} />
-              ))}
-            </Grid>
+            <VirtualCardGrid
+              items={filtered as (Album | Artist | Playlist)[]}
+              itemKey={(item) => String(item.id)}
+              renderItem={(item) => (
+                <MediaCard item={item} onDownload={onDownload} />
+              )}
+            />
           ) : (
-            <div className="flex flex-col gap-0.5">
-              {(filtered as (Album | Artist | Playlist)[]).map((item) => (
-                <MediaListRow
-                  key={item.id}
-                  item={item}
-                  onDownload={onDownload}
-                />
-              ))}
-            </div>
+            <VirtualList
+              count={filtered.length}
+              estimateSize={LIST_ROW_HEIGHT_PX}
+              rowKey={(i) => String(filtered[i].id)}
+              renderRow={(i) => (
+                <div className="pb-0.5">
+                  <MediaListRow
+                    item={filtered[i] as Album | Artist | Playlist}
+                    onDownload={onDownload}
+                  />
+                </div>
+              )}
+            />
           )}
         </>
       )}
